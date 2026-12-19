@@ -22,3 +22,24 @@ Deliberate shortcuts, each with its ceiling and upgrade path.
 - **The desktop parity port was checked in a browser, not in the Tauri window.** Typing, the `.md` and code navs, rendering, groups, dragging into and out of groups and reorder were driven in Chromium; IME input, the carry turn and the motion were not watched in the packaged app.
 - **The clipboard is in-app only.** Cut and Copy keep elements in memory for the app run; they do not reach the system pasteboard and are lost on quit. Upgrade: write the elements as JSON with a custom pasteboard type.
 - **The selection menu on Windows was checked by parts.** The menu layout and the library operations were run in a browser; a full lasso, tap and Cut was not clicked through, because the harness cannot draw a closed lasso.
+- **Android: the whole page redraws every frame of a pan or zoom.** Paths are cached per element, but nothing is tiled. Upgrade: the iPad's tile cache.
+- **Android: strokes are rounded and thinned but not smoothed.** The iPad's smoothing (`ink.smoothing_points`) is not ported yet. Upgrade: move the smoothing into `:core:vault` and use it on both.
+- **Android: canvas text blocks are drawn, not editable,** and are laid out at their millimetre size with no row fitting. Imported PDF pages are not drawn.
+- **Android: no stroke width choice.** Each tool uses its token width; the size slide is not ported.
+- **Android: the trash in `.vados/trash/` is never emptied.**
+- **Android: the launcher icon is the 1024 px PNG,** not an adaptive icon, so the splash screen shows it inside a white circle. Make the adaptive layers with V/AS `guides/app-icon.md`.
+- **Android: checked on the `s25` emulator only,** with `adb input` taps and swipes. Stylus input, multi-finger undo taps and pinch zoom were not exercised on a device.
+- **Android: the bars blur the live canvas.** Gallery's glass over the paper costs a blur per frame while a stroke is drawn under a bar. The tool purpose's flat pill avoided it; watch the frame time on a device.
+- **Android: the GitHub pull was not run against a real repository.** It is written to the REST API and handles 401 and 404, but no repository or token was configured on the emulator. The access token sits in the app's private preferences, not in the Keystore.
+- **Android: the cloud is pull-only and adds files only.** Edits and deletes on either side are not carried; that is the phase 10 sync.
+- **Android: wiki links in the Markdown editor are styled but not tappable.** Following a `[[link]]` from the text needs the link graph's resolver in the editor.
+- **Android: the graph repels every pair** (O(n²) per frame while warm). Fine for a few hundred notes; a vault in the thousands wants a Barnes-Hut quadtree. Pinch zoom was checked by code only: `adb` sends one finger.
+- **Android: a cold start takes about 3.6 s on the emulator's debug build** (0.46 s on the SM-S931B). Not measured on a release build.
+- **Android: the canvas settings cannot remove a column or row yet**, and there is no fit-to-page action.
+- **Android: V/AS 19 and 26 now differ from the phone.** The pop bar's tool purpose and the haptic menu's single panel are not what Android does; promote Gallery's browse purpose for Notes' phone and Bubble's stacked pills into V/AS, or record the phone as its own column.
+- **Android: the blur behind the hold menu and the settings panel needs Android 12.** `minSdk` is 30; on Android 11 `BlurEffect` is ignored and only the dim shows.
+- **Android: the access token is shown in plain text in settings** and stored in the app's private preferences, not the Keystore.
+- **Android: pull to sync only pulls.** Nothing is pushed to GitHub yet; edits made on the phone stay on the phone until phase 10.
+- **Android: text notes lost their format buttons** with the nav pill; bold, headings and lists are typed as Markdown.
+- **Android: the PDF export draws ink and text only** on one page per note and has no share sheet; it was checked on the emulator, where `Download/VADOS Notes/Sketch.pdf` was written.
+- **Android: the banner cut for text notes follows the visible lines** and is recomputed as the note scrolls; very long notes were not measured for frame time.

@@ -1,6 +1,8 @@
 # VAD/OS Notes: Spec and Agent Roadmap
 
-A GoodNotes replacement for iPad and Windows. Ink is written on the iPad, typing happens on the PC, and both sync through a private GitHub repo. Built as a VAD/OS app and styled with the V/AS design language.
+A unified notes app for iPad, Android and Linux (Windows ships from the same desktop build). It is built like Obsidian: a vault is a plain folder tree, Markdown text notes (`.md`) and ink canvas notes (`.vnote`) live side by side in it, and any Markdown tool can open the same vault. Ink is written on the iPad and the phone, typing happens anywhere, and every device syncs through a private GitHub repo. Built as a VAD/OS app and styled with the V/AS design language.
+
+Sections 1 to 11 describe version 1, the notebook repository the iPad and desktop apps ship today. Section 12 is the vault (version 2) that every client moves to, and section 13 is the Android client, which is built on the vault from its first line.
 
 ---
 
@@ -517,3 +519,112 @@ Each phase has a clear acceptance check. Do not start a phase until the previous
 - The explorer slides in from the left. New folder and New note are small circles next to its close button. Dragging a note or folder, in the explorer or in a folder, picks it up exactly where it sits under the finger. Move on a tile opens the explorer already scrolled to that item, ready to choose where it goes.
 - Every note remembers its zoom and position and opens there again. Relaunching the app returns to the note (at that position) or the folder that was open when it was left.
 - Holding the pen still at the end of a closed stroke turns it into a clean shape: rectangle, triangle, trapezoid, circle or ellipse, or another polygon up to eight corners (an open stroke still straightens into a line). Tapping a shape with a finger shows its anchor points; dragging one reshapes it. A circle has eight anchors with curve handles, so it can be bent freely. Each corner of a polygon has a small diamond just inside it: drag it along the diagonal to round that corner, or drag with two fingers to round all corners at once.
+- The app becomes a unified notes app built like Obsidian: a vault is a plain folder tree in which Markdown text notes and ink canvas notes live side by side (section 12). It runs on the iPad, Android phones and tablets, and Linux, and Android is the first client built on the vault (section 13).
+
+---
+
+## 12. The vault (schema version 2)
+
+### 12.1 Model
+
+- **A vault is a folder.** Folders in the app are directories on disk; nothing about the tree is kept anywhere else. Any file manager, Git client or Markdown editor sees the same tree the app shows.
+- **Two kinds of note share the tree.** A text note is a `.md` file, plain Markdown that Obsidian and every other editor open unchanged. A canvas note is a `.vnote` file: one page of the infinite A4 canvas (sections 3 and 4) as JSON.
+- **The name is the file name.** A note's title is its file name without the extension, a folder's title is the directory name. Renaming is a file rename; moving is a file move. Names that the file system rejects (`/ \ : * ? " < > |`, a leading dot, a trailing dot or space) are refused while typing.
+- **Other files stay.** Images, PDFs and anything else in the vault are listed as attachments and are never rewritten. Hidden entries (a leading dot) are not listed: `.obsidian/`, `.git/` and the app's own `.vados/` live there.
+- **Order.** Folders come first, then notes, each sorted by name, case-insensitively and with numbers compared by value (`Lecture 2` before `Lecture 10`), unless an `order` is stored (12.3).
+
+### 12.2 The canvas note file
+
+A `.vnote` is the version 1 page file (section 4.1) with `schema_version: 2` and without `notebook`, because the folder is the path. Everything else is identical: the same element schema, millimetres, sorted keys, one element per line, tombstones and the same merge rules (5.5). `title` is not written; the file name is the title.
+
+```json
+{
+  "deleted": false,
+  "device": "android-01",
+  "extent": {"cols":1,"rows":1},
+  "id": "p_01H...",
+  "schema_version": 2,
+  "updated": "2026-12-18T10:00:00.000Z",
+  "elements": []
+}
+```
+
+The page `id` stays inside the file, so a note keeps its identity across renames and moves; the version 1 rule that a moved note gets a new ID (section 11) does not apply to the vault.
+
+### 12.3 Metadata
+
+- **Folders:** an optional `.folder.json` inside the directory holds `color`, `icon`, `order`, `group`, `updated` and `device`, written with sorted keys. A folder without it has no colour, no icon and sorts by name.
+- **Canvas notes:** `color`, `icon`, `order` and `group` stay in the page header, as in version 1.
+- **Text notes:** `color`, `icon`, `order` and `group` are YAML front matter keys prefixed `vados-` (`vados-color: "#FFDD1B"`), so Obsidian shows them as properties and keeps them. The app writes front matter only when one of them is set and never touches other keys.
+- **Groups:** `.vados/groups/<group id>.json` at the vault root, as in version 1, with `parent` holding the folder's path relative to the vault (absent at the root).
+- **Assets:** imported PDFs and images are stored once in `.vados/assets/<sha256>`, as in version 1.
+
+### 12.4 Sync (open, section 12.6)
+
+The vault syncs to the same private GitHub repository through the Git Data API, the tree mirrored path for path. `.vnote` files and group files merge by the version 1 rules. A `.md` file is whole-file latest-wins with a conflict copy (`Name (conflict android-01).md`) when both sides changed it since the last sync, so no typed text is ever dropped.
+
+### 12.5 Migration from version 1
+
+A one-time conversion reads a version 1 repository and writes the vault: each notebook becomes a directory named by its title (parents become parent directories), each page becomes `<title or DD-MM-YY>.vnote` in it, groups move to `.vados/groups/` with `parent` rewritten to the folder path, `assets/` moves to `.vados/assets/`. Name clashes take a ` 2`, ` 3` suffix. The iPad and desktop apps read version 1 until they move to the vault; until then a version 2 file is read-only to them (4.3).
+
+### 12.6 Open decisions
+
+1. **Text merge:** whole-file latest-wins with a conflict copy (12.4), or a three-way line merge against the last synced copy.
+2. **Wiki links:** whether `[[Note]]` links resolve and open in the app, and whether a canvas note can be linked.
+3. **Vault location on the iPad:** the app container only, or any folder the Files app offers.
+
+---
+
+## 13. Android
+
+### 13.1 Platform
+
+- Kotlin and Jetpack Compose, native. The project lives in `android/` and takes its shape, its design module and its pitfalls from VAD/OS Gallery (V/AS `platforms/android-compose.md`): `:app`, `:feature:*` screens that never depend on each other, `:core:design` (V/AS in Compose), `:core:ui`, and `:core:vault`, the platform-free core in plain Kotlin with JVM unit tests.
+- The phone is the first target; tablets use the same screens with more room.
+- The design takes Gallery's glass pills on the phone (section 13.4), keeps the Notes rules otherwise (one main colour, `#FFDD1B` by default and chosen in settings; the paper owns its colour) and reads every value from `shared/tokens.json`, compiled into the app.
+
+### 13.2 Vault location
+
+The vault is `Documents/VADOS Notes` on shared storage, so Obsidian, a file manager or a sync tool on the phone see the same files. Shared storage needs All files access, which the app asks for on first launch. Without it the vault lives in the app's own storage and the explorer says so.
+
+### 13.3 Input
+
+- A stylus draws and a finger pans, as on the iPad. On a phone without a stylus, one finger draws and two fingers pan and zoom, until the first stylus touch is seen.
+- Two-finger and three-finger taps undo and redo, as on the iPad.
+
+### 13.4 First release scope
+
+The explorer (the vault tree: folders, text notes and canvas notes together, create, rename, delete with Confirm), the Markdown editor (styled while typing, saved as plain Markdown), and the canvas (paper, guides, cell lines, pen, marker, stroke eraser, undo and redo, saved as `.vnote`). Sync, PDF import, the lasso, shapes and View All follow in that order.
+
+**Surface and menus on the phone.** The bars, the top buttons, the sheets and the Undo pill are VAD/OS Gallery's glass pills taken as written (V/AS 19, browse purpose). One chrome stays over every screen and changes in place: back, the title (tap to rename), the screen's action and the settings gear at the top; the screen's bar and an upper pill at the bottom. The hold menu on a row is VADOS Bubble's stacked pill menu, with semantic glyph colours and an armed Delete.
+
+**The cloud.** The root of the app is the cloud, the GitHub repository mirrored in the vault folder. Every folder at its top is a vault. The explorer's nav (Files, Recent, Search, then New) belongs to the cloud and to each vault; Search looks through names and the text of Markdown notes. Settings hold the repository, branch and token, and a pull that adds the files the phone does not have yet.
+
+**The graph.** A separate window shows every note of the vault (or of the whole cloud) as a node and every link between notes as an edge, laid out by a live force simulation, as in Obsidian. Wiki links, aliases, headings, embeds and relative Markdown links count; links to notes that do not exist yet are shown as rings and can be created from the graph. Pan, zoom, drag a node, choose a node to light its links, tap it again to open it. Opened from a note, the graph starts on that note.
+
+**Backgrounds.** Every screen, the canvas included, stands on the app ground. The VAD/OS banner (the iPad's ASCII backdrop) can be shown behind all of them, drifting or still, with its colour and strength in settings. By default the banner is cut away around file names, the lines of a text note and the canvas page, so it never runs through what is being read or written; a setting puts it back behind them.
+
+**Holding an entry.** Holding a file, folder or vault swells it under the finger; at the hold threshold it bursts, takes the shape of a card and flies to the top of the screen under the top pills. Everything else, the banner and the bars included, blurs and dims; only the card and its menu stay sharp. The menu stands by the finger unless it would cover the card, then under the card on the finger's side. Letting go of the menu flies the card back into its row; a delete pops it away instead.
+
+**Settings.** The gear turns into a close button and the screen's nav pill grows into the settings panel (from the gear itself on a screen without a nav pill), its buttons fading as it grows and the sections rising in one after another. Pulling the panel down plays it back into the pill; past a threshold it closes.
+
+**Pull to sync.** Pulling the explorer or a text note down from its very top arms a pull from the cloud, shown by a badge under the top row; letting go past the threshold starts it and the badge reports what came in. The cloud is pull-only until phase 10.
+
+**Text notes** have no nav pill; formatting is typed as Markdown.
+
+**Canvas notes open to read.** A button beside the graph switches between reading (pen in the button) and editing (book). Reading has no upper pill and one finger pans; its nav pill holds Export, which writes the page as a PDF to `Download/VADOS Notes`. Editing keeps the tool nav and puts a circle beside it with the current ink; tapping it opens a colour wheel of that tool's inks.
+
+## 14. Roadmap after version 1
+
+### Phase 9: The vault and Android
+- `:core:vault`: the version 2 schema, the codec with byte-for-byte output, merge, and the vault tree on a folder, with unit tests.
+- Android explorer, Markdown editor and canvas (13.4).
+- **Accept:** a vault made on the phone opens in Obsidian with its Markdown intact; a `.vnote` written on the phone decodes, merges and re-encodes to the same bytes.
+
+### Phase 10: Vault sync
+- The Git Data API sync of section 5 over the vault tree, `.md` by 12.4.
+- **Accept:** a text note edited in Obsidian on a PC and pushed appears on the phone; a canvas note drawn on the phone merges with one drawn on the iPad.
+
+### Phase 11: The iPad and desktop on the vault
+- Migration (12.5), then both clients read and write the vault.
+- **Accept:** one vault opens on the iPad, the phone and Linux with the same tree, names and ink.

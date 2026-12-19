@@ -1,0 +1,146 @@
+package com.vaditim.notes.markdown
+
+import android.content.ContentValues
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.os.Environment
+import android.provider.MediaStore
+import android.util.Base64
+import android.util.LruCache
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import com.vaditim.notes.vault.ImageAlignment
+import com.vaditim.notes.vault.ImageRow
+import com.vaditim.notes.vault.InlineImage
+import com.vaditim.notes.vault.MarkdownImages
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+data class PictureSizing(val aspects: Map<String, Float> = emptyMap(), val widths: Map<String, Int> = emptyMap(), val available: Float = 0f)
+
+data class PictureFrame(val image: InlineImage, val key: String, val width: Float, val height: Float)
+
+data class PictureLine(val row: ImageRow, val frames: List<PictureFrame>, val height: Float)
+
+class EncodedPicture(val mime: String, val base64: String, val width: Int, val height: Int)
+
+object Pictures {
+    const val GAP = 8f
+    const val DEFAULT_WIDTH = 240
+    const val MINIMUM_WIDTH = 48
+    private const val DEFAULT_ASPECT = 4f / 3f
+    private const val LONGEST_EDGE = 1600
+    private const val DISPLAY_EDGE = 1400
+    private const val QUALITY = 84
+    private const val CACHE_SIZE = 12
+
+    private val decoded = LruCache<String, ImageBitmap>(CACHE_SIZE)
+
+    fun lines(text: String, images: List<InlineImage>, sizing: PictureSizing): List<PictureLine> {
+        if (images.isEmpty() || sizing.available <= 0f) return emptyList()
+        return MarkdownImages.rows(text, images).map { row ->
+            val keys = row.images.map { it.key(text) }
+            val asked = row.images.mapIndexed { index, image -> (sizing.widths[keys[index]] ?: image.width ?: DEFAULT_WIDTH).toFloat().coerceAtLeast(MINIMUM_WIDTH.toFloat()) }
+            val gaps = GAP * (row.images.size - 1)
+            val total = asked.sum() + gaps
+            val factor = if (total > sizing.available) ((sizing.available - gaps) / asked.sum()).coerceAtLeast(0.05f) else 1f
+            val frames = row.images.mapIndexed { index, image ->
+                val width = asked[index] * factor
+                PictureFrame(image, keys[index], width, width / (sizing.aspects[keys[index]] ?: DEFAULT_ASPECT))
+            }
+            PictureLine(row, frames, frames.maxOf { it.height })
+        }
+    }
+
+    fun collapsed(images: List<InlineImage>, original: Int): Int {
+        var shift = 0
+        for (image in images) {
+            when {
+                original >= image.end -> shift += image.end - image.start - 1
+                original > image.start -> return image.start - shift + 1
+                else -> break
+            }
+        }
+        return original - shift
+    }
+
+    fun cached(key: String): ImageBitmap? = decoded.get(key)
+
+    suspend fun decode(key: String, data: String): ImageBitmap? = decoded.get(key) ?: withContext(Dispatchers.Default) {
+        try {
+            val bytes = Base64.decode(data, Base64.DEFAULT)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            var sample = 1
+            while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= DISPLAY_EDGE) sample *= 2
+            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return@withContext null
+            bitmap.asImageBitmap().also { decoded.put(key, it) }
+        } catch (exception: Exception) {
+            null
+        }
+    }
+
+    suspend fun encode(context: Context, uri: Uri): EncodedPicture? = withContext(Dispatchers.IO) {
+        try {
+            val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { decoder, info, _ ->
+                val longest = max(info.size.width, info.size.height)
+                if (longest > LONGEST_EDGE) {
+                    val factor = LONGEST_EDGE.toFloat() / longest
+                    decoder.setTargetSize((info.size.width * factor).roundToInt(), (info.size.height * factor).roundToInt())
+                }
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+            val isClear = bitmap.hasAlpha()
+            val output = ByteArrayOutputStream()
+            bitmap.compress(if (isClear) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.JPEG, QUALITY, output)
+            EncodedPicture(if (isClear) "webp" else "jpeg", Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP), bitmap.width, bitmap.height)
+        } catch (exception: Exception) {
+            null
+        }
+    }
+
+    fun insert(value: TextFieldValue, picture: EncodedPicture, density: Float, sizing: PictureSizing): TextFieldValue {
+        val text = value.text
+        val width = (picture.width / density).coerceAtMost(sizing.available).roundToInt().coerceAtLeast(MINIMUM_WIDTH)
+        val token = MarkdownImages.token("", ImageAlignment.CENTER, width, picture.mime, picture.base64)
+        val caret = value.selection.max
+        val row = lines(text, MarkdownImages.find(text), sizing).firstOrNull { caret in it.row.lineStart..it.row.lineEnd }
+        val (at, piece) = when {
+            row != null && row.frames.sumOf { it.width.toDouble() } + width + GAP * row.frames.size <= sizing.available -> row.row.lineEnd to " $token"
+            row != null -> row.row.lineEnd to "\n$token"
+            else -> {
+                val lineStart = text.lastIndexOf('\n', caret - 1).let { if (it < 0) 0 else it + 1 }
+                val lineEnd = text.indexOf('\n', caret).let { if (it < 0) text.length else it }
+                if (text.substring(lineStart, lineEnd).isBlank()) lineStart to token else lineEnd to "\n$token"
+            }
+        }
+        val after = if (at < text.length && text[at] == '\n') "" else "\n"
+        val inserted = text.substring(0, at) + piece + after + text.substring(at)
+        return TextFieldValue(inserted, TextRange(at + piece.length + after.length))
+    }
+
+    fun export(context: Context, data: String, mime: String, name: String): Boolean = try {
+        val bytes = Base64.decode(data, Base64.DEFAULT)
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, name + "." + mime.replace("jpeg", "jpg"))
+            put(MediaStore.Images.Media.MIME_TYPE, "image/$mime")
+            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Diamond")
+        }
+        val resolver = context.contentResolver
+        val target = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+        if (target == null) false else {
+            resolver.openOutputStream(target)?.use { it.write(bytes) }
+            true
+        }
+    } catch (exception: Exception) {
+        false
+    }
+}

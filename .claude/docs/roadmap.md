@@ -12,3 +12,6 @@ Phases follow `spec/notes-app-spec.md` section 9.
 - [x] Phase 6: flush policy, lifecycle flush, offline queue, periodic pull on iPad, Windows and Linux
 - [~] Phase 7: PDF export (vector on iPad, raster on Windows and Linux)
 - [ ] Phase 8: polish, VAD/OS integration, tombstone compaction
+- [~] Phase 9: the vault and Android. `:core:vault` (schema 2, byte-exact codec, merge, vault tree, Markdown styles, 30 tests), Android explorer, Markdown editor and canvas (pen, marker, stroke eraser, undo taps, add column and row). Open: text blocks on the canvas, lasso, shapes, PDF import, View All, settings, groups, folder colours
+- [ ] Phase 10: vault sync over the Git Data API, `.md` merged per spec 12.4
+- [ ] Phase 11: migration of the version 1 repository and the iPad and desktop clients on the vault
