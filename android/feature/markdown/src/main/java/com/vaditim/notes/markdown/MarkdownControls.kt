@@ -1,6 +1,16 @@
 package com.vaditim.notes.markdown
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -70,6 +80,8 @@ private val markdownActions = listOf(
     EditAction(null, "[[ ]]") { MarkdownEditing.wrap(it, "[[", "]]") },
 )
 
+private enum class Panel { MARKDOWN, VIEW }
+
 @Composable
 internal fun BoxScope.MarkdownControls(onPicture: () -> Unit, onEdit: ((TextFieldValue) -> TextFieldValue) -> Unit) {
     val accent = LocalAccent.current
@@ -77,14 +89,25 @@ internal fun BoxScope.MarkdownControls(onPicture: () -> Unit, onEdit: ((TextFiel
     val picturePop = rememberPop(0)
     val navigationPop = rememberPop(1)
     val renderPop = rememberPop(2)
-    var isOpen by remember { mutableStateOf(false) }
+    var panel by remember { mutableStateOf<Panel?>(null) }
     val corner = Modifier.navigationBarsPadding().imePadding().padding(bottom = EDGE, start = EDGE, end = EDGE)
     Box(corner.align(Alignment.BottomStart).graphicsLayer { pop(picturePop.value) }) {
         TopButton(onClick = onPicture) { Glyph("image", Palette.textBright, size = 20.dp) }
     }
     Box(corner.align(Alignment.BottomEnd).graphicsLayer { pop(renderPop.value) }) {
         TopButton(onClick = { Preferences.setMarkdownRendered(!isRendered) }) {
-            Glyph(if (isRendered) "eye" else "code", if (isRendered) accent else Palette.textBright, size = 20.dp)
+            AnimatedContent(
+                targetState = isRendered,
+                transitionSpec = {
+                    (scaleIn(tween(Motion.state, easing = Motion.backOut), initialScale = GLYPH_SHRINK) + fadeIn(tween(Motion.state)))
+                        .togetherWith(scaleOut(tween(Motion.press, easing = Motion.powerTwoIn), targetScale = GLYPH_SHRINK) + fadeOut(tween(Motion.press)))
+                        .using(SizeTransform(clip = false))
+                },
+                contentAlignment = Alignment.Center,
+                label = "render-toggle",
+            ) { rendered ->
+                Glyph(if (rendered) "eye" else "code", if (rendered) accent else Palette.textBright, size = 20.dp)
+            }
         }
     }
     Column(
@@ -92,17 +115,61 @@ internal fun BoxScope.MarkdownControls(onPicture: () -> Unit, onEdit: ((TextFiel
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        SecondaryNavigation(isOpen, onEdit)
-        Box(Modifier.graphicsLayer { pop(navigationPop.value) }) {
-            TopButton(onClick = { isOpen = !isOpen }) {
-                Glyph(if (isOpen) "close" else "text_size", if (isOpen) accent else Palette.textBright, size = 20.dp)
-            }
+        Box(contentAlignment = Alignment.BottomCenter) {
+            SecondaryNavigation(panel == Panel.MARKDOWN) { chips -> MarkdownChips(chips, onEdit) }
+            SecondaryNavigation(panel == Panel.VIEW) { chips -> ViewChips(chips) }
+        }
+        Row(
+            Modifier.graphicsLayer { pop(navigationPop.value) }.glass(Shapes.capsule).padding(horizontal = PILL_INSET),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PanelButton("markdown_solid", panel == Panel.MARKDOWN) { panel = if (panel == Panel.MARKDOWN) null else Panel.MARKDOWN }
+            Spacer(Modifier.width(1.dp).height(DIVIDER_HEIGHT).background(Palette.divider))
+            PanelButton("text_size", panel == Panel.VIEW) { panel = if (panel == Panel.VIEW) null else Panel.VIEW }
         }
     }
 }
 
 @Composable
-private fun SecondaryNavigation(isOpen: Boolean, onEdit: ((TextFieldValue) -> TextFieldValue) -> Unit) {
+private fun PanelButton(glyph: String, isOpen: Boolean, onClick: () -> Unit) {
+    val accent = LocalAccent.current
+    val tint by animateColorAsState(if (isOpen) accent else Palette.textBright, tween(Motion.state), label = "panel-tint")
+    val lift by animateFloatAsState(if (isOpen) OPEN_SWELL else 1f, spring(OPEN_DAMPING, OPEN_STIFFNESS), label = "panel-swell")
+    Box(
+        Modifier
+            .pressable(onClick = onClick)
+            .size(PANEL_BUTTON)
+            .graphicsLayer { scaleX = lift; scaleY = lift },
+        contentAlignment = Alignment.Center,
+    ) {
+        Glyph(glyph, tint, size = 20.dp)
+    }
+}
+
+@Composable
+private fun MarkdownChips(chips: Float, onEdit: ((TextFieldValue) -> TextFieldValue) -> Unit) {
+    markdownActions.forEachIndexed { place, action ->
+        StripChip(action.glyph, action.label, isOn = false, chipShare(chips, place, markdownActions.size)) { onEdit(action.edit) }
+    }
+}
+
+@Composable
+private fun ViewChips(chips: Float) {
+    val textSize by Preferences.textSize
+    val lineSpacing by Preferences.lineSpacing
+    val chipCount = TextSize.entries.size + LineSpacing.entries.size
+    var place = 0
+    TextSize.entries.forEach { size ->
+        StripChip(null, size.name.take(1), size == textSize, chipShare(chips, place++, chipCount)) { Preferences.setTextSize(size) }
+    }
+    StripDivider(chipShare(chips, place, chipCount))
+    LineSpacing.entries.forEach { spacing ->
+        StripChip(null, spacing.name.take(1) + "↕", spacing == lineSpacing, chipShare(chips, place++, chipCount)) { Preferences.setLineSpacing(spacing) }
+    }
+}
+
+@Composable
+private fun SecondaryNavigation(isOpen: Boolean, content: @Composable (Float) -> Unit) {
     val circle = remember { Animatable(0f) }
     val width = remember { Animatable(0f) }
     val chips = remember { Animatable(0f) }
@@ -118,10 +185,7 @@ private fun SecondaryNavigation(isOpen: Boolean, onEdit: ((TextFieldValue) -> Te
         }
     }
     if (circle.value <= 0f && !isOpen) return
-    val textSize by Preferences.textSize
-    val lineSpacing by Preferences.lineSpacing
     val maximum = LocalConfiguration.current.screenWidthDp.dp - STRIP_ROOM
-    val chipCount = markdownActions.size + TextSize.entries.size + LineSpacing.entries.size
     Box(
         Modifier
             .graphicsLayer { pop(circle.value) }
@@ -140,21 +204,7 @@ private fun SecondaryNavigation(isOpen: Boolean, onEdit: ((TextFieldValue) -> Te
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            var place = 0
-            markdownActions.forEach { action ->
-                val share = chipShare(chips.value, place++, chipCount)
-                StripChip(action.glyph, action.label, isOn = false, share) { onEdit(action.edit) }
-            }
-            StripDivider(chipShare(chips.value, place, chipCount))
-            TextSize.entries.forEach { size ->
-                val share = chipShare(chips.value, place++, chipCount)
-                StripChip(null, size.name.take(1), size == textSize, share) { Preferences.setTextSize(size) }
-            }
-            StripDivider(chipShare(chips.value, place, chipCount))
-            LineSpacing.entries.forEach { spacing ->
-                val share = chipShare(chips.value, place++, chipCount)
-                StripChip(null, spacing.name.take(1) + "↕", spacing == lineSpacing, share) { Preferences.setLineSpacing(spacing) }
-            }
+            content(chips.value)
         }
     }
 }
@@ -222,3 +272,9 @@ private const val OPEN_CHIPS = 320
 private const val CLOSE_CHIPS = 140
 private const val CLOSE_WIDTH = 140
 private const val CLOSE_CIRCLE = 100
+private val PANEL_BUTTON = 44.dp
+private val PILL_INSET = 2.dp
+private const val GLYPH_SHRINK = 0.3f
+private const val OPEN_SWELL = 1.12f
+private const val OPEN_DAMPING = 0.55f
+private const val OPEN_STIFFNESS = 700f

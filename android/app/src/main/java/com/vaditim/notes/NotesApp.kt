@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -30,6 +31,7 @@ import com.vaditim.notes.design.BannerCuts
 import com.vaditim.notes.design.LocalBannerCuts
 import com.vaditim.notes.vault.Tokens
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import com.vaditim.notes.canvas.CanvasScreen
 import com.vaditim.notes.design.Banner
 import com.vaditim.notes.design.GlassLayers
@@ -133,6 +135,7 @@ fun NotesApp(isSharedStorage: Boolean, onAllowSharedStorage: () -> Unit) {
     sync.cancel = { pulling[0]?.cancel() }
 
     val cuts = remember { BannerCuts() }
+    val noteDrop = with(LocalDensity.current) { NOTE_DROP.roundToPx() }
     val isVeiled = chrome.page?.isVeiled == true
     val veil by animateFloatAsState(if (isVeiled) 1f else 0f, tween(Motion.state, easing = Motion.powerTwoOut), label = "content-veil")
     CompositionLocalProvider(
@@ -167,7 +170,9 @@ fun NotesApp(isSharedStorage: Boolean, onAllowSharedStorage: () -> Unit) {
                         contentKey = { it::class },
                         modifier = Modifier.fillMaxSize(),
                         transitionSpec = {
-                            fadeIn(tween(Motion.press, Motion.sectionEnterDelay))
+                            val arrival = fadeIn(tween(Motion.press, Motion.sectionEnterDelay))
+                            val isNote = targetState is Route.TextNote || targetState is Route.CanvasNote
+                            (if (isNote) arrival + slideInVertically(tween(Motion.sectionEnter, Motion.sectionEnterDelay, Motion.powerTwoOut)) { -noteDrop } else arrival)
                                 .togetherWith(fadeOut(tween(Motion.sectionLeave, easing = Motion.powerTwoIn)))
                                 .using(null)
                         },
@@ -212,3 +217,4 @@ fun NotesApp(isSharedStorage: Boolean, onAllowSharedStorage: () -> Unit) {
 }
 
 private val CONTENT_BLUR = 10.dp
+private val NOTE_DROP = 14.dp

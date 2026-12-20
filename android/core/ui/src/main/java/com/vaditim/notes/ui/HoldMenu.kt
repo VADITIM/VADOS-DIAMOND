@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -102,7 +103,9 @@ fun HoldMenuHost(request: HoldMenuRequest?, onDismiss: () -> Unit, topRoom: Dp =
             }
         } else {
             val leaving = shown ?: return@LaunchedEffect
+            val pills = leaving.rows.sumOf { it.size }
             coroutineScope {
+                launch { delay((pills - 1).coerceAtLeast(0) * MENU_LEAVE_STAGGER + MENU_PILL_LEAVE) }
                 launch { presence.animateTo(0f, tween(MENU_LEAVE, easing = Motion.powerTwoIn)) }
                 if (isRemoving) {
                     launch { swell.animateTo(-1f, tween(Motion.liftReturn, easing = Motion.backIn)) }
@@ -170,23 +173,13 @@ private fun HoldMenuView(
         val stack = rows.size * pill + (rows.size - 1).coerceAtLeast(0) * gap
         val under = (lifted?.bottom ?: menu.anchor.bottom) + gap
         val top = under.coerceAtMost((safeBottom - stack).coerceAtLeast(under.coerceAtMost(safeBottom)))
-        Column(
-            Modifier.layout { measurable, constraints ->
-                val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
-                val margin = MENU_GAP.toPx()
-                val left = menu.finger.x - placeable.width / 2f
-                layout(constraints.maxWidth, constraints.maxHeight) {
-                    placeable.place(left.coerceIn(margin, (screenWidth - placeable.width - margin).coerceAtLeast(margin)).roundToInt(), top.roundToInt())
-                }
-            },
-            verticalArrangement = Arrangement.spacedBy(MENU_GAP),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            var order = 0
-            rows.forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(MENU_GAP)) {
+        val count = rows.sumOf { it.size }
+        Layout(
+            content = {
+                var order = 0
+                rows.forEach { row ->
                     row.forEach { option ->
-                        MenuPill(option, isArmed = armed === option, order++, isLive) {
+                        MenuPill(option, isArmed = armed === option, order = order, count = count, isLive = isLive) {
                             if (option.isDestructive && armed !== option) {
                                 armed = option
                             } else {
@@ -195,6 +188,28 @@ private fun HoldMenuView(
                                 option.action()
                             }
                         }
+                        order++
+                    }
+                }
+            },
+        ) { measurables, constraints ->
+            val spacing = MENU_GAP.roundToPx()
+            val margin = MENU_GAP.toPx()
+            val widest = rows.maxOfOrNull { it.size } ?: 1
+            val fit = ((constraints.maxWidth - 2 * spacing - (widest - 1) * spacing) / widest).coerceAtLeast(0)
+            val pillWidth = measurables.maxOfOrNull { it.maxIntrinsicWidth(PILL_HEIGHT.roundToPx()) }?.coerceAtMost(fit) ?: 0
+            val placeables = measurables.map { it.measure(Constraints.fixed(pillWidth, PILL_HEIGHT.roundToPx())) }
+            val menuWidth = widest * pillWidth + (widest - 1) * spacing
+            val centre = menu.finger.x.coerceIn(margin + menuWidth / 2f, (screenWidth - margin - menuWidth / 2f).coerceAtLeast(margin + menuWidth / 2f))
+            layout(constraints.maxWidth, constraints.maxHeight) {
+                var index = 0
+                rows.forEachIndexed { rowIndex, row ->
+                    val rowWidth = row.size * pillWidth + (row.size - 1) * spacing
+                    var left = (centre - rowWidth / 2f).roundToInt()
+                    val y = (top + rowIndex * (pill + gap)).roundToInt()
+                    row.forEach { _ ->
+                        placeables[index++].place(left, y)
+                        left += pillWidth + spacing
                     }
                 }
             }
@@ -238,15 +253,20 @@ private fun LiftedFace(
 }
 
 @Composable
-private fun MenuPill(option: HoldMenuOption, isArmed: Boolean, order: Int, isLive: Boolean, onChosen: () -> Unit) {
+private fun MenuPill(option: HoldMenuOption, isArmed: Boolean, order: Int, count: Int, isLive: Boolean, onChosen: () -> Unit) {
     val context = LocalContext.current
     val appear = remember { Animatable(0f) }
     val press = remember { Animatable(1f) }
     val scope = rememberCoroutineScope()
     val chosen by rememberUpdatedState(onChosen)
-    LaunchedEffect(Unit) {
-        delay(MENU_ENTER_DELAY + order * MENU_STAGGER)
-        appear.animateTo(1f, spring(MENU_DAMPING, MENU_STIFFNESS))
+    LaunchedEffect(isLive) {
+        if (isLive) {
+            delay(MENU_ENTER_DELAY + order * MENU_STAGGER)
+            appear.animateTo(1f, spring(MENU_DAMPING, MENU_STIFFNESS))
+        } else {
+            delay((count - 1 - order).coerceAtLeast(0) * MENU_LEAVE_STAGGER)
+            appear.animateTo(0f, tween(MENU_PILL_LEAVE, easing = Motion.backIn))
+        }
     }
     val ink = if (option.isDestructive) Palette.destructive else Palette.textBright
     Row(
@@ -287,8 +307,9 @@ private fun MenuPill(option: HoldMenuOption, isArmed: Boolean, order: Int, isLiv
                 } else Modifier,
             )
             .height(PILL_HEIGHT)
-            .padding(start = 16.dp, end = 22.dp),
+            .padding(horizontal = PILL_INSET),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
     ) {
         if (isArmed) {
             Glyph("check", Palette.sunkenDeep, size = 19.dp)
@@ -316,6 +337,9 @@ private const val MENU_STIFFNESS = 1100f
 private const val MENU_STAGGER = 28L
 private const val MENU_ENTER_DELAY = 70L
 private const val MENU_LEAVE = 130
+private const val MENU_LEAVE_STAGGER = 14L
+private const val MENU_PILL_LEAVE = 140
+private val PILL_INSET = 18.dp
 private const val BURST_SWELL = 0.12f
 private const val BURST_DAMPING = 0.5f
 private const val BURST_STIFFNESS = 520f
