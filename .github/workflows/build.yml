@@ -18,6 +18,47 @@ jobs:
         working-directory: ios/NotesCore
         run: swift test
 
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Test the vault core
+        working-directory: android
+        run: sh ./gradlew :core:vault:test
+      - name: Build the APK
+        working-directory: android
+        run: sh ./gradlew :app:assembleRelease
+      - name: Name the APK
+        shell: bash
+        run: |
+          version=$(tr -d '[:space:]' < VERSION)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          mkdir -p apk
+          cp android/app/build/outputs/apk/release/*.apk "apk/DIAMOND-$version.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: apk/*.apk
+      - name: Publish the Android release
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION }}
+          name: DIAMOND ${{ env.VERSION }} (Android)
+          target_commitish: ${{ github.sha }}
+          make_latest: false
+          body: |
+            Android APK of commit ${{ github.sha }}, built by GitHub Actions.
+
+            Download **DIAMOND-${{ env.VERSION }}.apk** on the phone and open it to install.
+          files: apk/*.apk
+
   ipad:
     runs-on: macos-15-intel
     steps:

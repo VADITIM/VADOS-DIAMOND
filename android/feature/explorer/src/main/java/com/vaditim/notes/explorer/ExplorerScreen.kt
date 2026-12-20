@@ -210,7 +210,7 @@ fun ExplorerScreen(
         owner,
         ChromePage(
             title = if (isCloud) "Cloud" else scope.fileName,
-            caption = if (isCloud) "" else scope.parent.fileName.ifEmpty { "Cloud" },
+            caption = if (isCloud) "" else scope.parent.trail(),
             onTitle = if (isCloud) ({ isCloudOpen = !isCloudOpen }) else ({ state.vault.entry(scope)?.let { entry -> create = renameRequest(entry, onScopeRenamed) } }),
             onBack = onBack,
             modeAction = if (state.moving == null && arranging == null && state.section != ExplorerSection.FILES) TopAction("trash", Palette.textBright) { isTrashOpen = !isTrashOpen } else null,

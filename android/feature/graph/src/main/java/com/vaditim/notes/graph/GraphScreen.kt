@@ -275,7 +275,7 @@ fun GraphScreen(
         owner,
         ChromePage(
             title = "Graph",
-            caption = if (scope.isRoot) "Cloud" else scope.fileName,
+            caption = scope.trail(),
             onBack = onBack,
             settingsTitle = "Graph",
             settings = {

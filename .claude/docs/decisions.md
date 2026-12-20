@@ -715,3 +715,7 @@ Holding a single colour or width swatch and dragging it sideways also ran the gr
 
 - **Deleted stays deleted.** A pull no longer writes every file missing on the phone. `SyncLedger` keeps "sha path" lines in `filesDir/sync/<repository@branch>.ledger` (private storage, not the vault, so Obsidian and other syncs never see it). A missing file whose remote sha the ledger already holds was deleted here and is left alone; a new sha brings it back, because someone changed it since. A missing ledger makes the first pull behave as before. Paths gone from the remote drop out of the ledger on the next save.
 - **Gallery's icons are the phone glyphs.** `shared/tokens.json` `phone_glyphs` carry Gallery's paths on its 24 grid, and `phone_glyph_styles` says which are filled and which stroke width differs, so both apps draw the same set from one definition.
+
+## 20-12-26: inline pictures are collapsed, not laid out
+
+Base64 pictures stay in the Markdown file so Obsidian reads them, but the Android editor never gives them to the text layout. The visual transformation replaces each picture line with one placeholder character carrying a paragraph line height equal to the row's height, maps offsets across the collapse, and the screen draws the decoded pictures over those lines. Laying the raw base64 out made the field taller than Compose constraints allow after about three photos and crashed the app. Markdown styling runs on the collapsed text, which is the same document without the payload.

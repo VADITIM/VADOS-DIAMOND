@@ -37,12 +37,28 @@ object Pictures {
     const val DEFAULT_WIDTH = 240
     const val MINIMUM_WIDTH = 48
     private const val DEFAULT_ASPECT = 4f / 3f
-    private const val LONGEST_EDGE = 1600
-    private const val DISPLAY_EDGE = 1400
-    private const val QUALITY = 84
-    private const val CACHE_SIZE = 12
+    private const val LONGEST_EDGE = 1280
+    private const val DISPLAY_EDGE = 1080
+    private const val QUALITY = 82
+    private const val CACHE_BYTES = 48 * 1024 * 1024
 
-    private val decoded = LruCache<String, ImageBitmap>(CACHE_SIZE)
+    private val decoded = object : LruCache<String, ImageBitmap>(CACHE_BYTES) {
+        override fun sizeOf(key: String, value: ImageBitmap): Int = value.width * value.height * 4
+    }
+
+    fun collapses(images: List<InlineImage>, lines: List<PictureLine>, fontScale: Float): List<Collapse> {
+        if (images.isEmpty()) return emptyList()
+        val rows = lines.associateBy { it.row.images.first().start }
+        val inRows = lines.flatMap { line -> line.row.images.map { it.start } }.toSet()
+        return images.mapNotNull { image ->
+            val line = rows[image.start]
+            when {
+                line != null -> Collapse(line.row.lineStart, line.row.lineEnd, (line.height + GAP * 2) / fontScale)
+                image.start in inRows -> null
+                else -> Collapse(image.start, image.end, null)
+            }
+        }
+    }
 
     fun lines(text: String, images: List<InlineImage>, sizing: PictureSizing): List<PictureLine> {
         if (images.isEmpty() || sizing.available <= 0f) return emptyList()
@@ -81,9 +97,15 @@ object Pictures {
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
             var sample = 1
             while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= DISPLAY_EDGE) sample *= 2
-            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return@withContext null
+            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }) ?: return@withContext null
             bitmap.asImageBitmap().also { decoded.put(key, it) }
         } catch (exception: Exception) {
+            null
+        } catch (error: OutOfMemoryError) {
+            decoded.evictAll()
             null
         }
     }

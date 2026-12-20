@@ -61,12 +61,13 @@ internal fun faceOf(face: TextFace): FontFamily = when (face) {
 }
 
 @Composable
-internal fun BoxScope.MarkdownControls() {
+internal fun BoxScope.MarkdownControls(onPicture: () -> Unit) {
     val accent = LocalAccent.current
     val isRendered by Preferences.isMarkdownRendered
     var isOpen by remember { mutableStateOf(false) }
     val renderPop = rememberPop(0)
     val settingsPop = rememberPop(1)
+    val picturePop = rememberPop(2)
     Box(
         Modifier
             .align(Alignment.TopEnd)
@@ -87,6 +88,9 @@ internal fun BoxScope.MarkdownControls() {
             .padding(end = 16.dp, bottom = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Box(Modifier.padding(end = 8.dp).graphicsLayer { pop(picturePop.value) }) {
+            TopButton(onClick = onPicture) { Glyph("image", Palette.textBright, size = 20.dp) }
+        }
         AnimatedVisibility(
             isOpen,
             enter = expandHorizontally(tween(Motion.state, easing = Motion.powerTwoOut), expandFrom = Alignment.End) + fadeIn(tween(Motion.state, Motion.press)),

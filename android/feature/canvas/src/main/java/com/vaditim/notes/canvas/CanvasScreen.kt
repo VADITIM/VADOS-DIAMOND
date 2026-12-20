@@ -162,7 +162,7 @@ fun CanvasScreen(vault: Vault, path: VaultPath, owner: Any, onBack: () -> Unit, 
         owner,
         ChromePage(
             title = path.fileName.removeSuffix(".vnote"),
-            caption = path.parent.fileName.ifEmpty { "Cloud" },
+            caption = path.parent.trail(),
             onTitle = {
                 renaming = CreateRequest(
                     title = "Rename",

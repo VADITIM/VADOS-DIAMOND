@@ -39,9 +39,18 @@ value class VaultPath(val value: String) {
 
     fun isInside(folder: VaultPath): Boolean = folder.isRoot || value == folder.value || value.startsWith(folder.value + "/")
 
+    fun trail(shown: Int = TRAIL_SHOWN, root: String = "Cloud"): String {
+        if (isRoot) return root
+        val hidden = (segments.size - shown).coerceAtLeast(0)
+        val visible = segments.drop(hidden).joinToString(" / ")
+        return if (hidden == 0) visible else ".".repeat(hidden.coerceAtMost(TRAIL_DOTS)) + " / " + visible
+    }
+
     override fun toString(): String = value
 
     companion object {
         val ROOT = VaultPath("")
+        const val TRAIL_SHOWN = 2
+        const val TRAIL_DOTS = 6
     }
 }

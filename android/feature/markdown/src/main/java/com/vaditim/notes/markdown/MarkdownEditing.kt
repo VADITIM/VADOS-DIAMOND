@@ -51,8 +51,27 @@ object MarkdownEditing {
         return TextFieldValue(inserted, TextRange(caret + continued.length))
     }
 
+    fun closeFence(previous: TextFieldValue, next: TextFieldValue): TextFieldValue {
+        val isSingleNewline = next.text.length == previous.text.length + 1 && next.selection.collapsed &&
+            next.selection.start > 0 && next.text[next.selection.start - 1] == '\n' && previous.selection.collapsed
+        if (!isSingleNewline) return next
+        val caret = next.selection.start
+        val lineStart = next.text.lastIndexOf('\n', caret - 2).let { if (it < 0) 0 else it + 1 }
+        val line = next.text.substring(lineStart, caret - 1)
+        val opening = FENCE.find(line) ?: return next
+        val fencesBefore = next.text.substring(0, lineStart).lines().count { FENCE.containsMatchIn(it) }
+        if (fencesBefore % 2 != 0) return next
+        val fencesAfter = next.text.substring(caret).lines().count { FENCE.containsMatchIn(it) }
+        if (fencesAfter % 2 != 0) return next
+        val indent = opening.groupValues[1]
+        val closing = "\n" + indent + opening.groupValues[2]
+        val inserted = next.text.substring(0, caret) + indent + closing + next.text.substring(caret)
+        return TextFieldValue(inserted, TextRange(caret + indent.length))
+    }
+
     private fun shift(selection: TextRange, delta: Int, from: Int): TextRange =
         TextRange(if (selection.start >= from) (selection.start + delta).coerceAtLeast(from) else selection.start, if (selection.end >= from) (selection.end + delta).coerceAtLeast(from) else selection.end)
 
+    private val FENCE = Regex("^([ \\t]*)(```|~~~)")
     private val LIST_PREFIX = Regex("^([ \\t]*)(?:[-*+]|(\\d{1,9})[.)])[ \\t]+(?:\\[[ xX]\\][ \\t]+)?")
 }

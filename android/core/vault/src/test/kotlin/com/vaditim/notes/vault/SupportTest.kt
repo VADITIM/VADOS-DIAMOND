@@ -54,4 +54,34 @@ class SupportTest {
         assertEquals(240, tokens.duration("overlay_enter"))
         assertEquals(listOf(0.34f, 1.56f, 0.64f, 1.0f), tokens.curve("back_out"))
     }
+
+    @Test
+    fun codeBlocksHighlightTheirLanguage() {
+        val text = "```kotlin\nval name = \"diamond\" // seed\nfun size(): Int = 42\n```\nafter"
+        val spans = MarkdownStyles.spans(text)
+        fun styled(style: MarkdownStyle) = spans.filter { it.style == style }.map { text.substring(it.start, it.end) }
+        assertEquals(listOf("kotlin"), styled(MarkdownStyle.CODE_LANGUAGE))
+        assertEquals(listOf("val", "fun"), styled(MarkdownStyle.CODE_KEYWORD))
+        assertEquals(listOf("\"diamond\""), styled(MarkdownStyle.CODE_STRING))
+        assertEquals(listOf("// seed"), styled(MarkdownStyle.CODE_COMMENT))
+        assertEquals(listOf("Int"), styled(MarkdownStyle.CODE_TYPE))
+        assertEquals(listOf("42"), styled(MarkdownStyle.CODE_NUMBER))
+        assertEquals(listOf("size"), styled(MarkdownStyle.CODE_CALL))
+        assertEquals(1, spans.count { it.style == MarkdownStyle.CODE_BLOCK })
+    }
+
+    @Test
+    fun codeBlockCommentsSpanLines() {
+        val text = "```js\n/* one\ntwo */ let\n```"
+        val comments = MarkdownStyles.spans(text).filter { it.style == MarkdownStyle.CODE_COMMENT }.map { text.substring(it.start, it.end) }
+        assertEquals(listOf("/* one", "two */"), comments)
+    }
+
+    @Test
+    fun trailsShowTheLastTwoFoldersAndADotPerHiddenOne() {
+        assertEquals("Cloud", VaultPath.ROOT.trail())
+        assertEquals("d", VaultPath("d").trail())
+        assertEquals("d / e", VaultPath("d/e").trail())
+        assertEquals("... / d / e", VaultPath("a/b/c/d/e").trail())
+    }
 }

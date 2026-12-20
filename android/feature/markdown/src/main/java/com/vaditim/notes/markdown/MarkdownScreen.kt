@@ -3,7 +3,6 @@ package com.vaditim.notes.markdown
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.ui.text.input.VisualTransformation
 import com.vaditim.notes.design.Preferences
 import com.vaditim.notes.design.LineSpacing
 import com.vaditim.notes.design.TextFace
@@ -55,7 +54,27 @@ import com.vaditim.notes.design.LocalAccent
 import com.vaditim.notes.design.Motion
 import com.vaditim.notes.design.Palette
 import com.vaditim.notes.design.Type
+import com.vaditim.notes.vault.ImageAlignment
+import com.vaditim.notes.vault.MarkdownImages
 import com.vaditim.notes.vault.Vault
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.unit.Dp
+import kotlinx.coroutines.launch
 import com.vaditim.notes.vault.VaultPath
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -112,12 +131,29 @@ fun MarkdownScreen(vault: Vault, path: VaultPath, owner: Any, onBack: () -> Unit
     val textFace by Preferences.textFace
     val lineSpacing by Preferences.lineSpacing
     val editing = value?.let { editingLine(it) } ?: IntRange.EMPTY
-    val transformation = remember(accent, isRendered, editing) { MarkdownTransformation(accent, isRendered, editing) }
+    val density = LocalDensity.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val aspects = remember(path) { mutableStateMapOf<String, Float>() }
+    val available = LocalConfiguration.current.screenWidthDp.toFloat() - TEXT_SIDE.value * 2
+    val sizing = PictureSizing(aspects.toMap(), emptyMap(), available)
+    val text = value?.text ?: ""
+    val images = remember(text) { MarkdownImages.find(text) }
+    val pictureLines = remember(text, images, sizing) { Pictures.lines(text, images, sizing) }
+    val collapses = remember(images, pictureLines, density.fontScale) { Pictures.collapses(images, pictureLines, density.fontScale) }
+    val transformation = remember(accent, isStyled, isRendered, editing, collapses) { MarkdownTransformation(accent, isStyled, isRendered, editing, collapses) }
+    val pickPicture = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { picked ->
+        if (picked != null) scope.launch {
+            val picture = Pictures.encode(context, picked) ?: return@launch
+            val current = value ?: return@launch
+            value = Pictures.insert(current, picture, density.density, sizing)
+        }
+    }
     PublishChrome(
         owner,
         ChromePage(
             title = path.fileName.removeSuffix(".md"),
-            caption = path.parent.fileName.ifEmpty { "Cloud" },
+            caption = path.parent.trail(),
             onTitle = {
                 renaming = CreateRequest(
                     title = "Rename",
@@ -147,7 +183,7 @@ fun MarkdownScreen(vault: Vault, path: VaultPath, owner: Any, onBack: () -> Unit
                 }
             },
             overlay = {
-                MarkdownControls()
+                MarkdownControls(onPicture = { pickPicture.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
                 CreateSheet(renaming, onDismiss = { renaming = null })
             },
         ),
@@ -158,6 +194,7 @@ fun MarkdownScreen(vault: Vault, path: VaultPath, owner: Any, onBack: () -> Unit
         val scroll = rememberScrollState()
         val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + TEXT_TOP
         val placement = remember { LinePlacement() }
+        var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
         val cuts = LocalBannerCuts.current
         val cutKey = remember { Any() }
         val screenHeight = with(LocalDensity.current) { LocalConfiguration.current.screenHeightDp.dp.toPx() }
@@ -165,18 +202,22 @@ fun MarkdownScreen(vault: Vault, path: VaultPath, owner: Any, onBack: () -> Unit
         PullToSync(Modifier.fillMaxSize()) {
             BasicTextField(
                 value = current,
-                onValueChange = { next -> value = MarkdownEditing.continueList(current, next) },
+                onValueChange = { next ->
+                    val repaired = MarkdownImages.protect(current.text, next.text, images)?.let { TextFieldValue(it.text, TextRange(it.cursor)) } ?: next
+                    value = MarkdownEditing.closeFence(current, MarkdownEditing.continueList(current, repaired))
+                },
                 textStyle = Type.body.copy(
                     fontFamily = faceOf(textFace),
                     fontSize = Type.body.fontSize * textSize.scale,
                     lineHeight = Type.body.lineHeight * textSize.scale * lineSpacing.scale,
                 ),
                 cursorBrush = SolidColor(accent),
-                visualTransformation = if (isStyled || isRendered) transformation else VisualTransformation.None,
+                visualTransformation = transformation,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                onTextLayout = { text ->
-                    placement.text = text
-                    if (cuts != null) cuts.place(cutKey, lineAreas(text, placement.origin, screenHeight))
+                onTextLayout = { result ->
+                    placement.text = result
+                    layout = result
+                    if (cuts != null) cuts.place(cutKey, lineAreas(result, placement.origin, screenHeight))
                 },
                 decorationBox = { inner ->
                     Box(
@@ -185,13 +226,16 @@ fun MarkdownScreen(vault: Vault, path: VaultPath, owner: Any, onBack: () -> Unit
                             val text = placement.text ?: return@onGloballyPositioned
                             cuts.place(cutKey, lineAreas(text, placement.origin, screenHeight))
                         },
-                    ) { inner() }
+                    ) {
+                        inner()
+                        PictureOverlay(current.text, pictureLines, collapses, layout, available, onAspect = { key, aspect -> if (aspects[key] != aspect) aspects[key] = aspect })
+                    }
                 },
                 modifier = Modifier
                     .fillMaxSize()
                     .imePadding()
                     .verticalScroll(scroll)
-                    .padding(start = 20.dp, end = 20.dp, top = top, bottom = TEXT_BOTTOM),
+                    .padding(start = TEXT_SIDE, end = TEXT_SIDE, top = top, bottom = TEXT_BOTTOM),
             )
         }
     }
@@ -220,5 +264,42 @@ private fun lineAreas(text: TextLayoutResult, origin: Offset, screenHeight: Floa
         add(Rect(origin.x + left, top, origin.x + right, bottom))
     }
 }
+@Composable
+private fun PictureOverlay(text: String, lines: List<PictureLine>, collapses: List<Collapse>, layout: TextLayoutResult?, available: Float, onAspect: (String, Float) -> Unit) {
+    if (layout == null || lines.isEmpty()) return
+    val mapping = remember(collapses) { CollapseMapping(collapses) }
+    val density = LocalDensity.current
+    val shownLength = layout.layoutInput.text.length
+    for (line in lines) {
+        val shown = mapping.originalToTransformed(line.row.lineStart)
+        if (shown >= shownLength) continue
+        val top = with(density) { layout.getLineTop(layout.getLineForOffset(shown)).toDp() } + Pictures.GAP.dp
+        val rowWidth = line.frames.sumOf { it.width.toDouble() }.toFloat() + Pictures.GAP * (line.frames.size - 1)
+        var left = when (line.row.alignment) {
+            ImageAlignment.START -> 0f
+            ImageAlignment.CENTER -> (available - rowWidth) / 2f
+            ImageAlignment.END -> available - rowWidth
+        }.coerceAtLeast(0f)
+        for (frame in line.frames) {
+            key(frame.key) { PictureFrameView(text, frame, left.dp, top, onAspect) }
+            left += frame.width + Pictures.GAP
+        }
+    }
+}
+
+@Composable
+private fun PictureFrameView(text: String, frame: PictureFrame, left: Dp, top: Dp, onAspect: (String, Float) -> Unit) {
+    val bitmap by produceState(Pictures.cached(frame.key), frame.key) {
+        if (value == null) value = Pictures.decode(frame.key, frame.image.data(text))
+    }
+    val shown = bitmap
+    LaunchedEffect(shown) { if (shown != null && shown.height > 0) onAspect(frame.key, shown.width.toFloat() / shown.height) }
+    val modifier = Modifier.offset(left, top).size(frame.width.dp, frame.height.dp).clip(RoundedCornerShape(PICTURE_CORNER))
+    if (shown == null) Box(modifier.background(Palette.sunken))
+    else Image(shown, frame.image.label, modifier, contentScale = ContentScale.Crop)
+}
+
+private val PICTURE_CORNER = 10.dp
+private val TEXT_SIDE = 20.dp
 private val TEXT_TOP = 72.dp
 private val TEXT_BOTTOM = 160.dp

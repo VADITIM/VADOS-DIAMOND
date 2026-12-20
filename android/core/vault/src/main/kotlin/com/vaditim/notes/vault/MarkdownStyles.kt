@@ -11,6 +11,13 @@ enum class MarkdownStyle {
     UNDERLINE,
     INLINE_CODE,
     CODE_BLOCK,
+    CODE_LANGUAGE,
+    CODE_KEYWORD,
+    CODE_TYPE,
+    CODE_STRING,
+    CODE_NUMBER,
+    CODE_COMMENT,
+    CODE_CALL,
     QUOTE,
     LIST_MARKER,
     TASK_DONE,
@@ -25,7 +32,7 @@ object MarkdownStyles {
     private val headingPattern = Regex("^(#{1,6})[ \\t]+")
     private val listPattern = Regex("^([ \\t]*)([-*+]|\\d{1,9}[.)])[ \\t]+(\\[[ xX]\\][ \\t]+)?")
     private val quotePattern = Regex("^[ \\t]*>[ \\t]?")
-    private val fencePattern = Regex("^[ \\t]*(```|~~~)")
+    private val fencePattern = Regex("^[ \\t]*(```|~~~)[ \\t]*([^`\\s]*)")
     private val inlinePatterns = listOf(
         Regex("`([^`\\n]+)`") to MarkdownStyle.INLINE_CODE,
         Regex("\\*\\*(?=\\S)(.+?)(?<=\\S)\\*\\*") to MarkdownStyle.BOLD,
@@ -42,21 +49,27 @@ object MarkdownStyles {
         val spans = mutableListOf<MarkdownSpan>()
         var lineStart = 0
         var fenceStart = -1
+        var language: CodeLanguage? = null
+        var isInsideComment = false
         while (lineStart <= text.length) {
             val newline = text.indexOf('\n', lineStart)
             val lineEnd = if (newline < 0) text.length else newline
             val line = text.substring(lineStart, lineEnd)
-            val isFence = fencePattern.containsMatchIn(line)
+            val fence = fencePattern.find(line)
             when {
-                fenceStart >= 0 && isFence -> {
+                fenceStart >= 0 && fence != null && fence.groupValues[2].isEmpty() -> {
                     spans += MarkdownSpan(fenceStart, lineEnd, MarkdownStyle.CODE_BLOCK)
                     spans += MarkdownSpan(lineStart, lineEnd, MarkdownStyle.SYNTAX)
                     fenceStart = -1
                 }
-                fenceStart >= 0 -> Unit
-                isFence -> {
+                fenceStart >= 0 -> language?.let { isInsideComment = CodeLanguages.spans(it, line, lineStart, isInsideComment, spans) }
+                fence != null -> {
                     fenceStart = lineStart
-                    spans += MarkdownSpan(lineStart, lineEnd, MarkdownStyle.SYNTAX)
+                    language = CodeLanguages.of(fence.groupValues[2])
+                    isInsideComment = false
+                    val info = fence.groups[2]!!.range
+                    spans += MarkdownSpan(lineStart, lineStart + info.first, MarkdownStyle.SYNTAX)
+                    if (!info.isEmpty()) spans += MarkdownSpan(lineStart + info.first, lineStart + info.last + 1, MarkdownStyle.CODE_LANGUAGE)
                 }
                 else -> lineSpans(line, lineStart, spans)
             }
