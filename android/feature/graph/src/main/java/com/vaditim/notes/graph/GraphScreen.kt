@@ -1,6 +1,29 @@
 package com.vaditim.notes.graph
 
 import androidx.activity.compose.BackHandler
+import android.provider.Settings
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import com.vaditim.notes.design.GraphStyle
+import com.vaditim.notes.vault.Galaxy
+import com.vaditim.notes.vault.GalaxyGrouping
+import com.vaditim.notes.vault.GalaxyLayout
+import com.vaditim.notes.vault.GalaxyMotion
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FloatExponentialDecaySpec
 import androidx.compose.animation.core.LinearEasing
@@ -112,6 +135,41 @@ private class GraphView(val graph: LinkGraph, val shown: IntArray, val simulatio
     fun node(index: Int): GraphNode = graph.nodes[shown[index]]
 }
 
+private class GalaxyView(val view: GraphView, val layout: GalaxyLayout, val motion: GalaxyMotion) {
+    val order: List<Int> = layout.clusters.indices.filter { layout.clusters[it].members.isNotEmpty() }.sortedByDescending { layout.clusters[it].weight }
+}
+
+private fun buildGalaxy(view: GraphView, grouping: GalaxyGrouping, scope: VaultPath, previous: GalaxyView?): GalaxyView {
+    val nodes = view.shown.map { view.graph.nodes[it] }
+    val (clusterOf, names) = Galaxy.groups(nodes, view.links, grouping, scope)
+    val layout = Galaxy.layout(nodes, clusterOf, names)
+    val seedX = FloatArray(nodes.size)
+    val seedY = FloatArray(nodes.size)
+    view.keys.forEachIndexed { index, key ->
+        val old = previous?.takeIf { it.view === view }?.motion
+        seedX[index] = old?.x?.get(index) ?: view.simulation.x[index]
+        seedY[index] = old?.y?.get(index) ?: view.simulation.y[index]
+    }
+    return GalaxyView(view, layout, GalaxyMotion(nodes.size, seedX, seedY))
+}
+
+private fun clusterTint(cluster: Int, accent: Color): Color = when (cluster % 8) {
+    0 -> accent
+    1 -> Palette.navigation
+    2 -> Palette.create
+    3 -> Palette.markerTint
+    4 -> Palette.codeTint
+    5 -> Palette.view
+    6 -> Palette.edit
+    else -> Palette.markdownTint
+}
+
+private fun lengthLabel(length: Long): String = when {
+    length >= 1_000_000 -> "%.1fM".format(length / 1_000_000f)
+    length >= 1_000 -> "%.1fK".format(length / 1_000f)
+    else -> length.toString()
+}
+
 @Stable
 private class Camera {
     var x by mutableFloatStateOf(0f)
@@ -166,6 +224,14 @@ fun GraphScreen(
     val labels by Preferences.graphLabels
     val distance by Preferences.linkDistance
     val repel by Preferences.repelStrength
+    val style by Preferences.graphStyle
+    val grouping by Preferences.galaxyGrouping
+    val isGalaxy = style == GraphStyle.GALAXY
+    val isReduced = remember { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
+    var galaxy by remember { mutableStateOf<GalaxyView?>(null) }
+    var flownCluster by remember { mutableIntStateOf(-1) }
+    var announcement by remember { mutableStateOf("") }
+    val focusRequester = remember { FocusRequester() }
 
     var generation by remember { mutableIntStateOf(0) }
     var graph by remember { mutableStateOf<LinkGraph?>(null) }
@@ -224,6 +290,12 @@ fun GraphScreen(
         val fromX = camera.x
         val fromY = camera.y
         val fromZoom = camera.zoom
+        if (isReduced) {
+            camera.x = toX
+            camera.y = toY
+            camera.zoom = toZoom
+            return
+        }
         cameraJob = coroutines.launch {
             animate(0f, 1f, animationSpec = tween(Motion.state * 2, easing = Motion.powerThreeInOut)) { progress, _ ->
                 camera.x = fromX + (toX - fromX) * progress
@@ -233,13 +305,57 @@ fun GraphScreen(
         }
     }
 
+    fun placesOf(current: GraphView): Pair<FloatArray, FloatArray> = galaxy?.takeIf { it.view === current }?.let { it.motion.x to it.motion.y } ?: (current.simulation.x to current.simulation.y)
+
     val fit = {
         view?.let { current ->
-            val target = fitTarget(current, viewport, density = context.resources.displayMetrics.density, focusIndex = null)
+            val (placeX, placeY) = placesOf(current)
+            val target = fitTarget(placeX, placeY, viewport, density = context.resources.displayMetrics.density, focusIndex = null)
             moveCamera(target.first, target.second, target.third)
+        }
+        flownCluster = -1
+        Unit
+    }
+    val flyToCluster = { cluster: Int ->
+        galaxy?.let { current ->
+            val found = current.layout.clusters[cluster]
+            val roomDp = minOf(viewport.width, viewport.height) / context.resources.displayMetrics.density
+            val zoom = (roomDp / (found.radius * 2f + CLUSTER_MARGIN)).coerceIn(MINIMUM_ZOOM, MAXIMUM_ZOOM)
+            moveCamera(found.x, found.y, zoom)
+            flownCluster = cluster
+            announcement = "${found.name}, ${found.members.size} notes, ${lengthLabel(found.weight)} characters"
         }
         Unit
     }
+    val zoomBy = { factor: Float -> moveCamera(camera.x, camera.y, (camera.zoom * factor).coerceIn(MINIMUM_ZOOM, MAXIMUM_ZOOM)) }
+
+    LaunchedEffect(view, grouping, isGalaxy) {
+        val built = view ?: return@LaunchedEffect
+        if (!isGalaxy) {
+            galaxy = null
+            return@LaunchedEffect
+        }
+        val previous = galaxy
+        val sky = withContext(Dispatchers.Default) { buildGalaxy(built, grouping, scope, previous) }
+        galaxy = sky
+        flownCluster = -1
+        val target = fitTarget(sky.layout.targetX, sky.layout.targetY, viewport, context.resources.displayMetrics.density, focusIndex = null)
+        if (viewport != IntSize.Zero) moveCamera(target.first, target.second, target.third)
+    }
+
+    LaunchedEffect(galaxy) {
+        val current = galaxy ?: return@LaunchedEffect
+        var last = 0L
+        while (true) {
+            val now = withFrameNanos { it }
+            val seconds = if (last == 0L) FRAME_SECONDS else ((now - last) / 1_000_000_000f).coerceAtMost(MAXIMUM_STEP_SECONDS)
+            last = now
+            current.motion.step(current.layout, seconds, isReduced)
+            frame++
+            if (isReduced) break
+        }
+    }
+
     val shake = {
         view?.simulation?.let { simulation ->
             simulation.reheat(GraphSimulation.SHAKE)
@@ -274,12 +390,14 @@ fun GraphScreen(
     PublishChrome(
         owner,
         ChromePage(
-            title = "Graph",
+            title = if (isGalaxy) "Galaxy" else "Graph",
             caption = scope.trail(),
             onBack = onBack,
             settingsTitle = "Graph",
             settings = {
                 SettingsSection("Graph") {
+                    ChoiceRow("View", GraphStyle.entries, style, { it.name.lowercase().replaceFirstChar(Char::uppercase) }, Preferences::setGraphStyle)
+                    if (isGalaxy) ChoiceRow("Group by", GalaxyGrouping.entries, grouping, { groupingLabel(it) }, Preferences::setGalaxyGrouping)
                     ToggleRow("Show orphans", showsOrphans, Preferences::setShowsOrphans)
                     ToggleRow("Show unresolved links", showsUnresolved, Preferences::setShowsUnresolved)
                     ChoiceRow("Labels", GraphLabels.entries, labels, { it.name.lowercase().replaceFirstChar(Char::uppercase) }, Preferences::setGraphLabels)
@@ -291,7 +409,9 @@ fun GraphScreen(
             barKey = GRAPH_BAR,
             bar = {
                 BarButton("view_all", Palette.textBright, onClick = fit)
-                BarButton("bolt", Palette.importing, onClick = shake)
+                BarButton("star", if (isGalaxy) accent else Palette.textBright, onClick = { Preferences.setGraphStyle(if (isGalaxy) GraphStyle.WEB else GraphStyle.GALAXY) })
+                if (isGalaxy) BarButton("stack", Palette.textBright, onClick = { Preferences.setGalaxyGrouping(GalaxyGrouping.entries[(grouping.ordinal + 1) % GalaxyGrouping.entries.size]) })
+                else BarButton("bolt", Palette.importing, onClick = shake)
                 BarButton(
                     "text",
                     when (labels) {
@@ -317,14 +437,54 @@ fun GraphScreen(
                     viewport = it
                     if (isFirst) view?.let { built -> fitCamera(built, camera, it, context.resources.displayMetrics.density, selected?.let { key -> built.indexOf[key] }) }
                 }
-                .pointerInput(current) {
+                .focusRequester(focusRequester)
+                .focusable()
+                .onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    val sky = galaxy
+                    when (event.key) {
+                        Key.Plus, Key.NumPadAdd, Key.Equals -> zoomBy(KEY_ZOOM)
+                        Key.Minus, Key.NumPadSubtract -> zoomBy(1f / KEY_ZOOM)
+                        Key.Zero, Key.NumPad0, Key.MoveHome -> fit()
+                        Key.Escape -> if (selected != null) selected = null else fit()
+                        Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown -> {
+                            if (sky == null || sky.order.isEmpty()) return@onPreviewKeyEvent false
+                            val forward = event.key == Key.DirectionRight || event.key == Key.DirectionDown
+                            val selectedPlace = selected?.let { sky.view.indexOf[it] }
+                            if (flownCluster >= 0 && (event.key == Key.DirectionUp || event.key == Key.DirectionDown || selectedPlace != null)) {
+                                val members = sky.layout.clusters[flownCluster].members
+                                val at = members.indexOf(selectedPlace ?: -1)
+                                val next = members[((if (at < 0) -1 else at) + (if (forward) 1 else -1)).mod(members.size)]
+                                selected = sky.view.keys[next]
+                                announcement = sky.view.node(next).name
+                            } else {
+                                val at = sky.order.indexOf(flownCluster)
+                                flyToCluster(sky.order[((if (at < 0) -1 else at) + (if (forward) 1 else -1)).mod(sky.order.size)])
+                            }
+                        }
+                        else -> return@onPreviewKeyEvent false
+                    }
+                    true
+                }
+                .semantics {
+                    contentDescription = current?.let { built ->
+                        val sky = galaxy
+                        if (sky != null) "Galaxy of ${built.shown.size} notes in ${sky.order.size} clusters by ${groupingLabel(grouping).lowercase()}. Arrows fly between clusters, plus and minus zoom, zero fits all, escape clears."
+                        else "Graph of ${built.shown.size} notes and ${built.links.size} links."
+                    } ?: "Graph"
+                }
+                .pointerInput(current, galaxy) {
                     val graphView = current ?: return@pointerInput
                     val simulation = graphView.simulation
+                    val sky = galaxy?.takeIf { it.view === graphView }
+                    val (placeX, placeY) = placesOf(graphView)
+                    val radiusOf = { index: Int -> sky?.layout?.sizes?.get(index) ?: (NODE_BASE + NODE_PER_LINK * sqrt(simulation.degree(index).toFloat())) }
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         cameraJob?.cancel()
                         val scale = camera.zoom * density
-                        val hit = hitTest(graphView, camera, size, density, down.position)
+                        focusRequester.requestFocus()
+                        val hit = hitTest(placeX, placeY, radiusOf, camera, size, density, down.position)
                         val tracker = VelocityTracker()
                         tracker.addPosition(down.uptimeMillis, down.position)
                         var travelled = 0f
@@ -359,7 +519,7 @@ fun GraphScreen(
                                 tracker.addPosition(change.uptimeMillis, change.position)
                                 if (!isDragging && travelled > viewConfiguration.touchSlop) {
                                     isDragging = true
-                                    if (hit >= 0) {
+                                    if (hit >= 0 && sky == null) {
                                         simulation.pinned = hit
                                         simulation.alphaTarget = GraphSimulation.DRAG_HEAT
                                         simulation.reheat(GraphSimulation.DRAG_HEAT)
@@ -367,7 +527,7 @@ fun GraphScreen(
                                     }
                                 }
                                 if (isDragging) {
-                                    if (hit >= 0) {
+                                    if (hit >= 0 && sky == null) {
                                         val live = camera.zoom * density
                                         simulation.place(hit, (change.position.x - size.width / 2f) / live + camera.x, (change.position.y - size.height / 2f) / live + camera.y)
                                         frame++
@@ -381,21 +541,27 @@ fun GraphScreen(
                             }
                         } while (event.changes.any { it.pressed })
                         when {
-                            isDragging && hit >= 0 -> {
+                            isDragging && hit >= 0 && sky == null -> {
                                 simulation.pinned = -1
                                 simulation.alphaTarget = 0f
                             }
                             !isDragging && !isPinching -> {
                                 if (hit < 0) {
+                                    val scale = camera.zoom * density
+                                    val worldX = (down.position.x - size.width / 2f) / scale + camera.x
+                                    val worldY = (down.position.y - size.height / 2f) / scale + camera.y
+                                    val cluster = sky?.order?.firstOrNull { place -> sky.layout.clusters[place].let { hypot(worldX - it.x, worldY - it.y) < it.radius } }
+                                    if (selected == null && cluster != null && cluster != flownCluster) flyToCluster(cluster)
                                     selected = null
                                 } else if (graphView.keys[hit] == selected) {
                                     openSelected()
                                 } else {
                                     selected = graphView.keys[hit]
+                                    announcement = graphView.node(hit).name
                                     Haptics.tick(context)
                                 }
                             }
-                            isDragging && !isPinching -> {
+                            isDragging && !isPinching && (hit < 0 || sky != null) -> {
                                 val velocity = tracker.calculateVelocity()
                                 val speed = hypot(velocity.x, velocity.y)
                                 if (speed > FLING_MINIMUM) {
@@ -419,14 +585,24 @@ fun GraphScreen(
             frame
             val graphView = current ?: return@Canvas
             val simulation = graphView.simulation
+            val sky = galaxy?.takeIf { it.view === graphView }
+            val (placeX, placeY) = placesOf(graphView)
             val scale = camera.zoom * density
             val centreX = size.width / 2f
             val centreY = size.height / 2f
             val reveal = appear.value
             val focusIndex = lastSelected?.let { graphView.indexOf[it] } ?: -1
             val lit = if (focusIndex >= 0) graphView.adjacent[focusIndex] else IntArray(0)
-            fun screenX(index: Int) = (simulation.x[index] - camera.x) * scale + centreX
-            fun screenY(index: Int) = (simulation.y[index] - camera.y) * scale + centreY
+            fun screenX(index: Int) = (placeX[index] - camera.x) * scale + centreX
+            fun screenY(index: Int) = (placeY[index] - camera.y) * scale + centreY
+            if (sky != null) {
+                sky.order.forEach { place ->
+                    val cluster = sky.layout.clusters[place]
+                    val centre = Offset((cluster.x - camera.x) * scale + centreX, (cluster.y - camera.y) * scale + centreY)
+                    val reach = cluster.radius * scale * NEBULA_SCALE
+                    drawCircle(Brush.radialGradient(listOf(clusterTint(place, accent).copy(alpha = NEBULA_ALPHA * reveal), Color.Transparent), centre, reach.coerceAtLeast(1f)), reach, centre)
+                }
+            }
             fun appearOf(index: Int): Float {
                 val local = (reveal * (1f + ENTRANCE_SPREAD) - graphView.rank[index] * ENTRANCE_SPREAD).coerceIn(0f, 1f)
                 return Motion.backOut.transform(local)
@@ -438,7 +614,8 @@ fun GraphScreen(
                 val shown = minOf(appearOf(from), appearOf(to)).coerceIn(0f, 1f)
                 if (shown <= 0f) return@forEach
                 val isLit = focusIndex >= 0 && (from == focusIndex || to == focusIndex)
-                val color = if (isLit) lerp(EDGE, accent.copy(alpha = LIT_EDGE_ALPHA), highlight) else EDGE.copy(alpha = EDGE.alpha * (1f - DIM * highlight))
+                val quiet = if (sky != null && !isLit) GALAXY_EDGE_SHARE else 1f
+                val color = if (isLit) lerp(EDGE, accent.copy(alpha = LIT_EDGE_ALPHA), highlight) else EDGE.copy(alpha = EDGE.alpha * quiet * (1f - DIM * highlight))
                 drawLine(color, Offset(screenX(from), screenY(from)), Offset(screenX(to), screenY(to)), strokeWidth = if (isLit) edgeWidth * (1f + highlight * 0.6f) else edgeWidth, cap = StrokeCap.Round, alpha = shown)
             }
 
@@ -453,11 +630,13 @@ fun GraphScreen(
                 val node = graphView.node(index)
                 val x = screenX(index)
                 val y = screenY(index)
-                val radius = ((NODE_BASE + NODE_PER_LINK * sqrt(simulation.degree(index).toFloat())) * scale).coerceAtLeast(NODE_MINIMUM.toPx()) * grow
+                val worldRadius = sky?.layout?.sizes?.get(index) ?: (NODE_BASE + NODE_PER_LINK * sqrt(simulation.degree(index).toFloat()))
+                val radius = (worldRadius * scale).coerceAtLeast(NODE_MINIMUM.toPx()) * grow
                 if (x < -radius * 4 || y < -radius * 4 || x > size.width + radius * 4 || y > size.height + radius * 4) continue
                 val dim = dimOf(index)
                 val isFocus = index == focusIndex
                 val tint = when {
+                    sky != null && !isFocus && !node.isUnresolved -> clusterTint(sky.layout.clusterOf[index], accent)
                     isFocus -> lerp(if (node.kind == NoteKind.CANVAS) Palette.markerTint else TEXT_NODE, accent, highlight)
                     node.isUnresolved -> Palette.textFaint
                     node.kind == NoteKind.CANVAS -> Palette.markerTint
@@ -468,7 +647,9 @@ fun GraphScreen(
                     drawCircle(Palette.ground, radius, Offset(x, y), alpha = dim)
                     drawCircle(tint, radius, Offset(x, y), alpha = dim, style = Stroke(width = RING_WIDTH.toPx()))
                 } else {
+                    if (sky != null) drawCircle(Brush.radialGradient(listOf(tint.copy(alpha = GLOW_ALPHA * dim), Color.Transparent), Offset(x, y), radius * GLOW_SCALE), radius * GLOW_SCALE, Offset(x, y))
                     drawCircle(tint, radius, Offset(x, y), alpha = dim)
+                    if (sky != null) drawCircle(Color.White, radius * CORE_SCALE, Offset(x, y), alpha = CORE_ALPHA * dim)
                 }
                 val isNear = focusIndex >= 0 && (isFocus || index in lit)
                 val labelAlpha = maxOf(labelBase * dim, if (isNear) highlight else 0f) * grow.coerceIn(0f, 1f)
@@ -486,7 +667,31 @@ fun GraphScreen(
             }
         }
 
-        val stats = current?.let { "${it.shown.size} notes · ${it.links.size} links" }
+        val sky = galaxy?.takeIf { it.view === current }
+        if (sky != null && viewport != IntSize.Zero) {
+            val density = context.resources.displayMetrics.density
+            frame
+            sky.order.forEach { place ->
+                val cluster = sky.layout.clusters[place]
+                val scale = camera.zoom * density
+                val labelX = (cluster.x - camera.x) * scale + viewport.width / 2f
+                val labelY = (cluster.y - camera.y - cluster.radius) * scale + viewport.height / 2f
+                if (labelX < -LABEL_ROOM || labelX > viewport.width + LABEL_ROOM || labelY < -LABEL_ROOM || labelY > viewport.height + LABEL_ROOM) return@forEach
+                ClusterLabel(
+                    cluster.name,
+                    "${cluster.members.size} · ${lengthLabel(cluster.weight)}",
+                    clusterTint(place, accent),
+                    isFlown = place == flownCluster,
+                    onClick = { flyToCluster(place) },
+                    modifier = Modifier.layout { measurable, constraints ->
+                        val placeable = measurable.measure(constraints)
+                        layout(placeable.width, placeable.height) { placeable.place((labelX - placeable.width / 2f).roundToInt(), (labelY - placeable.height - CLUSTER_LABEL_GAP * density).roundToInt()) }
+                    }.graphicsLayer { alpha = appear.value },
+                )
+            }
+        }
+        BasicText(announcement, style = Type.microLabel.copy(color = Color.Transparent), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        val stats = current?.let { built -> if (sky != null) "${built.shown.size} notes · ${sky.order.size} clusters · ${groupingLabel(grouping)}" else "${built.shown.size} notes · ${built.links.size} links" }
         if (stats != null) {
             BasicText(
                 stats.uppercase(),
@@ -497,6 +702,32 @@ fun GraphScreen(
         if (current != null && current.shown.isEmpty()) {
             BasicText("NO NOTES TO CONNECT YET", style = Type.microLabel, modifier = Modifier.align(Alignment.Center))
         }
+    }
+}
+
+private fun groupingLabel(grouping: GalaxyGrouping): String = when (grouping) {
+    GalaxyGrouping.FOLDER -> "Folder"
+    GalaxyGrouping.KIND -> "Kind"
+    GalaxyGrouping.LINKS -> "Links"
+}
+
+@Composable
+private fun ClusterLabel(name: String, detail: String, tint: Color, isFlown: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    Column(
+        modifier
+            .pressable(onClick = onClick)
+            .clip(Shapes.capsule)
+            .background(if (isFlown) tint.copy(alpha = FLOWN_WASH) else Color.Transparent)
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                selected = isFlown
+                contentDescription = "$name, $detail"
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        BasicText(name.uppercase(), style = Type.microLabel.copy(color = tint), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = CLUSTER_LABEL_WIDTH))
+        BasicText(detail, style = Type.microLabel.copy(color = Palette.textFaint), maxLines = 1)
     }
 }
 
@@ -536,15 +767,14 @@ private fun NodePill(node: GraphNode, links: Int, onOpen: () -> Unit) {
     }
 }
 
-private fun hitTest(view: GraphView, camera: Camera, size: IntSize, density: Float, at: Offset): Int {
-    val simulation = view.simulation
+private fun hitTest(placeX: FloatArray, placeY: FloatArray, radiusOf: (Int) -> Float, camera: Camera, size: IntSize, density: Float, at: Offset): Int {
     val scale = camera.zoom * density
     var best = -1
     var bestDistance = Float.MAX_VALUE
-    for (index in 0 until simulation.count) {
-        val x = (simulation.x[index] - camera.x) * scale + size.width / 2f
-        val y = (simulation.y[index] - camera.y) * scale + size.height / 2f
-        val radius = (NODE_BASE + NODE_PER_LINK * sqrt(simulation.degree(index).toFloat())) * scale
+    for (index in placeX.indices) {
+        val x = (placeX[index] - camera.x) * scale + size.width / 2f
+        val y = (placeY[index] - camera.y) * scale + size.height / 2f
+        val radius = radiusOf(index) * scale
         val reach = maxOf(radius + TOUCH_EXTRA * density, TOUCH_MINIMUM * density)
         val distance = hypot(at.x - x, at.y - y)
         if (distance < reach && distance < bestDistance) {
@@ -555,10 +785,10 @@ private fun hitTest(view: GraphView, camera: Camera, size: IntSize, density: Flo
     return best
 }
 
-private fun fitTarget(view: GraphView, viewport: IntSize, density: Float, focusIndex: Int?): Triple<Float, Float, Float> {
-    val simulation = view.simulation
-    if (focusIndex != null) return Triple(simulation.x[focusIndex], simulation.y[focusIndex], FOCUS_ZOOM)
-    val bounds = simulation.bounds()
+private fun fitTarget(placeX: FloatArray, placeY: FloatArray, viewport: IntSize, density: Float, focusIndex: Int?): Triple<Float, Float, Float> {
+    if (focusIndex != null) return Triple(placeX[focusIndex], placeY[focusIndex], FOCUS_ZOOM)
+    if (placeX.isEmpty()) return Triple(0f, 0f, 1f)
+    val bounds = floatArrayOf(placeX.min(), placeY.min(), placeX.max(), placeY.max())
     val width = (bounds[2] - bounds[0]).coerceAtLeast(1f)
     val height = (bounds[3] - bounds[1]).coerceAtLeast(1f)
     val roomWidth = (viewport.width / density - FIT_SIDE_MARGIN * 2).coerceAtLeast(1f)
@@ -570,12 +800,27 @@ private fun fitTarget(view: GraphView, viewport: IntSize, density: Float, focusI
 
 private fun fitCamera(view: GraphView, camera: Camera, viewport: IntSize, density: Float, focusIndex: Int?) {
     if (viewport == IntSize.Zero) return
-    val target = fitTarget(view, viewport, density, focusIndex)
+    val target = fitTarget(view.simulation.x, view.simulation.y, viewport, density, focusIndex)
     camera.x = target.first
     camera.y = target.second
     camera.zoom = target.third
 }
 
+private const val FRAME_SECONDS = 1f / 60f
+private const val MAXIMUM_STEP_SECONDS = 1f / 20f
+private const val CLUSTER_MARGIN = 120f
+private const val KEY_ZOOM = 1.4f
+private const val NEBULA_SCALE = 1.5f
+private const val NEBULA_ALPHA = 0.10f
+private const val GLOW_SCALE = 2.6f
+private const val GLOW_ALPHA = 0.32f
+private const val CORE_SCALE = 0.35f
+private const val CORE_ALPHA = 0.55f
+private const val GALAXY_EDGE_SHARE = 0.35f
+private const val FLOWN_WASH = 0.16f
+private const val LABEL_ROOM = 200f
+private const val CLUSTER_LABEL_GAP = 6f
+private val CLUSTER_LABEL_WIDTH = 160.dp
 private const val UNRESOLVED_PREFIX = "unresolved:"
 private const val GRAPH_BAR = "graph-tools"
 private const val PRESETTLE_TICKS = 150

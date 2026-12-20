@@ -719,3 +719,7 @@ Holding a single colour or width swatch and dragging it sideways also ran the gr
 ## 20-12-26: inline pictures are collapsed, not laid out
 
 Base64 pictures stay in the Markdown file so Obsidian reads them, but the Android editor never gives them to the text layout. The visual transformation replaces each picture line with one placeholder character carrying a paragraph line height equal to the row's height, maps offsets across the collapse, and the screen draws the decoded pictures over those lines. Laying the raw base64 out made the field taller than Compose constraints allow after about three photos and crashed the app. Markdown styling runs on the collapsed text, which is the same document without the payload.
+
+## 20-12-26: the Galaxy graph view
+
+Modelled on the behaviour documented for Arc's Customer galaxy block (drift, spring spiral into clusters, sized stars, camera flights between clusters, its keyboard map and accessibility notes). Arc's source is a paid Pro download and is React, so nothing was copied: the layout and motion are written here in Kotlin. Clusters sit on a golden-angle spiral, heaviest at the centre, pushed outward until they do not overlap; members sit on a Vogel spiral with a logarithmic arm twist, longest notes nearest the core. Inner stars orbit faster than outer ones so the clusters read as turning galaxies. Star size is note length on a log scale, chosen by the user over link count.

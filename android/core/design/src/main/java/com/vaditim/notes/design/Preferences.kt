@@ -17,6 +17,8 @@ enum class LineSpacing(val scale: Float) { TIGHT(0.86f), NORMAL(1f), LOOSE(1.24f
 
 enum class GraphLabels { AUTO, ALWAYS, NEVER }
 
+enum class GraphStyle { WEB, GALAXY }
+
 object Preferences {
     private var store: SharedPreferences? = null
 
@@ -48,6 +50,8 @@ object Preferences {
         showsOrphans.value = opened.getBoolean(SHOWS_ORPHANS, true)
         showsUnresolved.value = opened.getBoolean(SHOWS_UNRESOLVED, true)
         graphLabels.value = opened.getString(GRAPH_LABELS, null)?.let { saved -> GraphLabels.entries.firstOrNull { it.name == saved } } ?: GraphLabels.AUTO
+        graphStyle.value = opened.getString(GRAPH_STYLE, null)?.let { saved -> GraphStyle.entries.firstOrNull { it.name == saved } } ?: GraphStyle.WEB
+        galaxyGrouping.value = opened.getString(GALAXY_GROUPING, null)?.let { saved -> com.vaditim.notes.vault.GalaxyGrouping.entries.firstOrNull { it.name == saved } } ?: com.vaditim.notes.vault.GalaxyGrouping.FOLDER
         linkDistance.value = opened.getFloat(LINK_DISTANCE, DEFAULT_LINK_DISTANCE)
         repelStrength.value = opened.getFloat(REPEL_STRENGTH, DEFAULT_REPEL_STRENGTH)
         hiddenPaths.value = opened.getStringSet(HIDDEN_PATHS, emptySet())?.toSet() ?: emptySet()
@@ -76,6 +80,8 @@ object Preferences {
     val showsOrphans = mutableStateOf(true)
     val showsUnresolved = mutableStateOf(true)
     val graphLabels = mutableStateOf(GraphLabels.AUTO)
+    val graphStyle = mutableStateOf(GraphStyle.WEB)
+    val galaxyGrouping = mutableStateOf(com.vaditim.notes.vault.GalaxyGrouping.FOLDER)
     val linkDistance = mutableStateOf(DEFAULT_LINK_DISTANCE)
     val repelStrength = mutableStateOf(DEFAULT_REPEL_STRENGTH)
     val hiddenPaths = mutableStateOf(setOf<String>())
@@ -125,6 +131,8 @@ object Preferences {
     fun setShowsOrphans(value: Boolean) = save(showsOrphans, value, SHOWS_ORPHANS)
     fun setShowsUnresolved(value: Boolean) = save(showsUnresolved, value, SHOWS_UNRESOLVED)
     fun setGraphLabels(value: GraphLabels) = save(graphLabels, value, GRAPH_LABELS)
+    fun setGraphStyle(value: GraphStyle) = save(graphStyle, value, GRAPH_STYLE)
+    fun setGalaxyGrouping(value: com.vaditim.notes.vault.GalaxyGrouping) = save(galaxyGrouping, value, GALAXY_GROUPING)
     fun setLinkDistance(value: Float) = save(linkDistance, value.coerceIn(linkDistanceRange), LINK_DISTANCE)
     fun setRepelStrength(value: Float) = save(repelStrength, value.coerceIn(repelStrengthRange), REPEL_STRENGTH)
 
@@ -154,6 +162,8 @@ object Preferences {
     }
 
     private const val FILE = "preferences"
+    private const val GRAPH_STYLE = "graph_style"
+    private const val GALAXY_GROUPING = "galaxy_grouping"
     private const val ACCENT = "accent"
     private const val BANNER_SHOWN = "banner_shown"
     private const val BANNER_MOVING = "banner_moving"

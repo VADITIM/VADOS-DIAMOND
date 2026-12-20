@@ -2,7 +2,7 @@ package com.vaditim.notes.vault
 
 import java.net.URLDecoder
 
-data class GraphNode(val path: VaultPath?, val name: String, val kind: NoteKind?) {
+data class GraphNode(val path: VaultPath?, val name: String, val kind: NoteKind?, val length: Int = 0) {
     val isUnresolved: Boolean get() = path == null
 }
 
@@ -97,6 +97,8 @@ fun Vault.linkGraph(scope: VaultPath = VaultPath.ROOT): LinkGraph {
         } catch (exception: Exception) {
             ""
         }
+        val pictureBytes = MarkdownImages.find(text).sumOf { it.dataEnd - it.dataStart }
+        nodes[index] = nodes[index].copy(length = text.length - pictureBytes)
         Links.targets(text).forEach { target ->
             val other = resolve(note, target)
             if (other != index) edges += GraphEdge(minOf(index, other), maxOf(index, other))
