@@ -279,6 +279,13 @@ class ExplorerState(val vault: Vault, private val coroutines: CoroutineScope) {
         }
     }
 
+    fun setColor(scope: VaultPath, folder: VaultEntry.Folder, color: String?) {
+        attempt {
+            vault.writeFolderRecord(folder.path, record(folder).copy(color = color))
+            refresh(scope)
+        }
+    }
+
     fun setImageIcon(scope: VaultPath, folder: VaultEntry.Folder, picture: ByteArray) {
         attempt {
             java.io.File(vault.file(folder.path), ICON_FILE).writeBytes(picture)

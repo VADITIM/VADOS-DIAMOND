@@ -149,6 +149,29 @@ object Pictures {
         return TextFieldValue(inserted, TextRange(at + piece.length + after.length))
     }
 
+    fun move(text: String, image: InlineImage, target: Int): String? {
+        val token = text.substring(image.start, image.end)
+        val rows = MarkdownImages.rows(text)
+        val own = rows.firstOrNull { row -> row.images.any { it.start == image.start } }
+        val removal = when {
+            own != null && own.images.size == 1 -> own.lineStart until (if (own.lineEnd < text.length) own.lineEnd + 1 else own.lineEnd)
+            image.start > 0 && text[image.start - 1] == ' ' -> (image.start - 1) until image.end
+            else -> image.start until image.end
+        }
+        val lineStart = text.lastIndexOf('\n', (target - 1).coerceAtLeast(-1)).let { if (target == 0 || it < 0) 0 else it + 1 }.coerceIn(0, text.length)
+        val targetRow = rows.firstOrNull { lineStart in it.lineStart..it.lineEnd }
+        if (targetRow != null && targetRow === own) return null
+        val (at, piece) = if (targetRow != null) targetRow.lineEnd to " $token" else lineStart to "$token\n"
+        if (at in removal) return null
+        return if (at > removal.last) {
+            val inserted = text.substring(0, at) + piece + text.substring(at)
+            inserted.removeRange(removal.first, removal.last + 1)
+        } else {
+            val removed = text.removeRange(removal.first, removal.last + 1)
+            removed.substring(0, at) + piece + removed.substring(at)
+        }
+    }
+
     fun export(context: Context, data: String, mime: String, name: String): Boolean = try {
         val bytes = Base64.decode(data, Base64.DEFAULT)
         val values = ContentValues().apply {

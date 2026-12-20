@@ -7,6 +7,9 @@ plugins {
 val appVersion = rootProject.file("../VERSION").readText().trim()
 val versionParts = appVersion.split('.').map { it.toInt() }
 
+val signingStore = System.getenv("DIAMOND_KEYSTORE")?.takeIf { it.isNotBlank() }?.let(::file)
+    ?: rootProject.file("signing/diamond.keystore").takeIf { it.exists() }
+
 android {
     namespace = "com.vaditim.notes"
     compileSdk = 36
@@ -19,12 +22,23 @@ android {
         versionName = appVersion
     }
 
+    signingConfigs {
+        if (signingStore != null) {
+            create("diamond") {
+                storeFile = signingStore
+                storePassword = System.getenv("DIAMOND_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() } ?: "android"
+                keyAlias = System.getenv("DIAMOND_KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "androiddebugkey"
+                keyPassword = System.getenv("DIAMOND_KEY_PASSWORD") ?: System.getenv("DIAMOND_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() } ?: "android"
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("diamond") ?: signingConfigs.getByName("debug")
         }
     }
 

@@ -51,6 +51,30 @@ object MarkdownEditing {
         return TextFieldValue(inserted, TextRange(caret + continued.length))
     }
 
+    fun cycleHeading(value: TextFieldValue): TextFieldValue {
+        val text = value.text
+        val lineStart = text.lastIndexOf('\n', (value.selection.min - 1).coerceAtLeast(-1)).let { if (it < 0) 0 else it + 1 }.coerceAtMost(value.selection.min)
+        val next = when {
+            text.startsWith("### ", lineStart) -> ""
+            text.startsWith("## ", lineStart) -> "### "
+            text.startsWith("# ", lineStart) -> "## "
+            else -> "# "
+        }
+        if (next.isEmpty()) return toggleLinePrefix(value, "### ")
+        return toggleLinePrefix(value, next, listOf("### ", "## ", "# ").filter { it != next })
+    }
+
+    fun codeBlock(value: TextFieldValue): TextFieldValue {
+        val text = value.text
+        val start = value.selection.min
+        val end = value.selection.max
+        val before = if (start == 0 || text[start - 1] == '\n') "" else "\n"
+        val after = if (end == text.length || text[end] == '\n') "" else "\n"
+        val opening = before + "```\n"
+        val inserted = text.substring(0, start) + opening + text.substring(start, end) + "\n```" + after + text.substring(end)
+        return TextFieldValue(inserted, TextRange(start + opening.length, end + opening.length))
+    }
+
     fun closeFence(previous: TextFieldValue, next: TextFieldValue): TextFieldValue {
         val isSingleNewline = next.text.length == previous.text.length + 1 && next.selection.collapsed &&
             next.selection.start > 0 && next.text[next.selection.start - 1] == '\n' && previous.selection.collapsed

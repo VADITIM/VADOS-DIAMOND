@@ -102,7 +102,6 @@ internal fun VaultCard(
 ) {
     val charge = rememberLiftCharge()
     var bounds by remember { mutableStateOf(Rect.Zero) }
-    val shift = with(LocalDensity.current) { ENTRANCE_DROP.toPx() }
     val folder = node.entry as VaultEntry.Folder
     val isDragged = drag.path == folder.path
     val dragBy by rememberUpdatedState(onDragBy)
@@ -114,7 +113,7 @@ internal fun VaultCard(
             .onGloballyPositioned { bounds = it.boundsInRoot() }
             .graphicsLayer {
                 alpha = if (isLifted) 0f else entrance.arrival.value
-                translationY = if (isDragged) drag.offset else (1f - entrance.arrival.value) * -shift
+                translationY = if (isDragged) drag.offset else 0f
                 val scale = if (isDragged) DRAG_SCALE else 1f
                 scaleX = scale
                 scaleY = scale
@@ -187,12 +186,25 @@ internal fun iconShare(arrival: Float): Float = ((arrival - ICON_AFTER) / (1f - 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun IconPicker(folder: VaultEntry.Folder?, image: ImageBitmap?, onUpload: () -> Unit, onPick: (String?) -> Unit) {
+internal fun IconPicker(folder: VaultEntry.Folder?, image: ImageBitmap?, onUpload: () -> Unit, onColor: (String?) -> Unit, onPick: (String?) -> Unit) {
     if (folder == null) return
     val tint = vaultTint(folder)
     val current = vaultGlyph(folder)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        BasicText(("Icon for " + folder.name).uppercase(), style = Type.microLabel.copy(color = LocalAccent.current))
+        BasicText(("Style of " + folder.name).uppercase(), style = Type.microLabel.copy(color = LocalAccent.current))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val chosen = folder.record?.color
+            Box(
+                Modifier.pressable(onClick = { onColor(null) }).size(SWATCH).clip(Shapes.capsule).background(LocalAccent.current)
+                    .border(2.dp, if (chosen == null) Palette.textBright else Color.Transparent, Shapes.capsule),
+            )
+            FOLDER_COLORS.forEach { hex ->
+                Box(
+                    Modifier.pressable(onClick = { onColor(hex) }).size(SWATCH).clip(Shapes.capsule).background(Color(Tokens.parseColor(hex)))
+                        .border(2.dp, if (chosen.equals(hex, ignoreCase = true)) Palette.textBright else Color.Transparent, Shapes.capsule),
+                )
+            }
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val isImage = folder.record?.icon == IMAGE_ICON
             Box(
@@ -276,6 +288,9 @@ private fun ago(at: Long): String {
     }
 }
 
+private val SWATCH = 34.dp
+private val FOLDER_COLORS = listOf("#FFDD1B", "#FF8A3D", "#FF5A5F", "#F06CC8", "#A47CFF", "#5B8CFF", "#3EC6E0", "#3DDC97", "#9BD94A", "#B8B8B8")
+
 internal val VAULT_ICONS = listOf(
     "vault", "folder", "star", "heart", "bolt", "flag", "bookmark", "pin", "bulb", "code", "music", "home",
     "book", "graph", "cloud", "key", "pen", "note", "search", "clock", "color", "github", "branch", "eye",
@@ -289,6 +304,5 @@ private const val BADGE_WASH = 0.14f
 private const val BADGE_EDGE = 0.3f
 private const val DRAG_SCALE = 1.03f
 private val DRAG_SHADOW = 14.dp
-private val ENTRANCE_DROP = 14.dp
 private val BADGE_SIZE = 44.dp
 private val ICON_TILE = 48.dp

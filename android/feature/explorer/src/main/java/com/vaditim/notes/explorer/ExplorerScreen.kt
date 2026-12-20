@@ -263,6 +263,13 @@ fun ExplorerScreen(
                                 isIconOpen = true
                             },
                             onArrange = { arranging = state.tree(scope).filter { it.entry is VaultEntry.Folder }.map { it.entry.path } },
+                            onView = { entry ->
+                                when (entry) {
+                                    is VaultEntry.Folder -> onOpenVault(entry.path)
+                                    is VaultEntry.Note -> onOpenNote(entry)
+                                    is VaultEntry.Attachment -> Unit
+                                }
+                            },
                         ) { create = it }
                     }
                 },
@@ -276,11 +283,16 @@ fun ExplorerScreen(
                     SettingsPanel(chrome, isShown = isCloudOpen, onDismiss = { isCloudOpen = false; Preferences.adoptRepositoryFolder() }, maximumHeight = CLOUD_PANEL_HEIGHT, fromTitle = false) {
                         CloudSettings(cloud)
                     }
+                }
+                if (chrome != null) {
                     SettingsPanel(chrome, isShown = isIconOpen, onDismiss = { isIconOpen = false }, maximumHeight = CLOUD_PANEL_HEIGHT) {
-                        IconPicker(iconFor, iconFor?.let { rememberVaultImage(state.vault.root, it) }, onUpload = { pickIcon.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { glyph ->
-                            iconFor?.let { state.setIcon(scope, it, glyph) }
-                            isIconOpen = false
-                        }
+                        val styled = iconFor?.let { held -> state.tree(scope).firstNotNullOfOrNull { node -> (node.entry as? VaultEntry.Folder)?.takeIf { it.path == held.path } } ?: held }
+                        IconPicker(
+                            styled,
+                            styled?.let { rememberVaultImage(state.vault.root, it) },
+                            onUpload = { pickIcon.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                            onColor = { color -> styled?.let { state.setColor(scope, it, color) } },
+                        ) { glyph -> styled?.let { state.setIcon(scope, it, glyph) } }
                     }
                 }
                 if (chrome != null) {
@@ -627,14 +639,12 @@ private fun EntryRow(
 ) {
     val charge = rememberLiftCharge()
     var bounds by remember { mutableStateOf(Rect.Zero) }
-    val shift = with(LocalDensity.current) { ENTRANCE_SHIFT.dp.toPx() }
     Row(
         modifier
             .fillMaxWidth()
             .onGloballyPositioned { bounds = it.boundsInRoot() }
             .graphicsLayer {
                 alpha = if (isLifted) 0f else entrance.arrival.value * (if (isDimmed) DIMMED_ALPHA else 1f) * (if (row.isHidden) HIDDEN_ALPHA else 1f)
-                translationY = (1f - entrance.arrival.value) * -shift
             }
             .liftOnHold(charge, isEnabled = isHoldable, onTap = onTap, onLift = { finger -> onHold(bounds, bounds.topLeft + finger) })
             .clip(Shapes.row)
@@ -652,7 +662,7 @@ private fun EntryRow(
 private fun EntryFace(entry: VaultEntry, caption: String, showsExtensions: Boolean, entrance: Entrance?, modifier: Modifier = Modifier, counts: Pair<Int, Int>? = null) {
     val accent = LocalAccent.current
     val (glyph, tint) = when (entry) {
-        is VaultEntry.Folder -> "folder" to (entry.record?.color?.let { Color(Tokens.parseColor(it)) } ?: accent)
+        is VaultEntry.Folder -> (entry.record?.icon?.takeIf { it != IMAGE_ICON } ?: "folder") to (entry.record?.color?.let { Color(Tokens.parseColor(it)) } ?: accent)
         is VaultEntry.Note -> (if (entry.kind == NoteKind.TEXT) "note" else "pen") to (if (entry.kind == NoteKind.TEXT) Palette.textBody else Palette.markerTint)
         is VaultEntry.Attachment -> "paper" to Palette.textFaint
     }
@@ -727,37 +737,44 @@ private fun menuFor(
     createRequest: (VaultPath) -> CreateRequest,
     onIcon: (VaultEntry.Folder) -> Unit,
     onArrange: () -> Unit,
+    onView: (VaultEntry) -> Unit,
     show: (CreateRequest) -> Unit,
 ): HoldMenuRequest {
     val entry = held.entry
-    val options = buildList {
-        add(HoldMenuOption("text", "Rename", Palette.edit) { show(renameRequest(entry) {}) })
-        if (entry is VaultEntry.Folder && isCloud) {
-            add(HoldMenuOption("star", "Icon", Palette.importing) { onIcon(entry) })
-            add(HoldMenuOption("grip", "Arrange", Palette.navigation) { onArrange() })
-        }
-        if (entry is VaultEntry.Folder && !isCloud) {
-            add(HoldMenuOption("plus", "New inside", Palette.create) {
-                state.select(scope, entry.path)
-                show(createRequest(entry.path))
-            })
-        }
-        if (!isCloud) add(HoldMenuOption("move", "Move", Palette.navigation) { state.startMoving(scope, entry) })
-        if (!isCloud) {
-            add(
-                if (isHidden) HoldMenuOption("eye", "Show", Palette.view) { Preferences.setHidden(entry.path.value, false) }
-                else HoldMenuOption("eye_off", "Hide", Palette.view) { Preferences.setHidden(entry.path.value, true) },
-            )
-        }
-        add(HoldMenuOption("trash", "Delete", Palette.destructive, isDestructive = true) { state.delete(scope, entry) })
-    }
+    val folder = entry as? VaultEntry.Folder
+    val rows = listOf(
+        buildList {
+            if (entry !is VaultEntry.Attachment) add(HoldMenuOption("eye", "View", Palette.navigation) { onView(entry) })
+            if (!isCloud) {
+                add(
+                    if (isHidden) HoldMenuOption("eye", "Show", Palette.view) { Preferences.setHidden(entry.path.value, false) }
+                    else HoldMenuOption("eye_off", "Hide", Palette.view) { Preferences.setHidden(entry.path.value, true) },
+                )
+            }
+        },
+        buildList {
+            if (folder != null) {
+                add(HoldMenuOption("plus", "Add", Palette.create) {
+                    state.select(scope, folder.path)
+                    show(createRequest(folder.path))
+                })
+            }
+            if (!isCloud) add(HoldMenuOption("move", "Move", Palette.navigation) { state.startMoving(scope, entry) })
+            if (folder != null && isCloud) add(HoldMenuOption("grip", "Arrange", Palette.navigation) { onArrange() })
+        },
+        buildList {
+            add(HoldMenuOption("text", "Rename", Palette.edit) { show(renameRequest(entry) {}) })
+            if (folder != null) add(HoldMenuOption("color", "Style", Palette.importing) { onIcon(folder) })
+        },
+        listOf(HoldMenuOption("trash", "Delete", Palette.destructive, isDestructive = true) { state.delete(scope, entry) }),
+    )
     val node = if (held.isCard) state.tree(scope).firstOrNull { it.entry.path == entry.path } else null
     val face: @Composable () -> Unit = if (held.isCard && entry is VaultEntry.Folder) {
         { VaultFace(entry, node?.let(::countNotes) ?: 0, node?.let(::countFolders) ?: 0, Entrance(false, 0, Animatable(1f)), image = rememberVaultImage(state.vault.root, entry)) }
     } else {
         { EntryFace(entry, "", showsExtensions, null, Modifier.padding(horizontal = 18.dp)) }
     }
-    return HoldMenuRequest(held.anchor, held.finger, options, face = face, isCard = held.isCard, onLanded = { if (state.lifted == entry.path) state.lifted = null })
+    return HoldMenuRequest(held.anchor, held.finger, rows, face = face, isCard = held.isCard, onLanded = { if (state.lifted == entry.path) state.lifted = null })
 }
 
 private const val TOKEN_MASK = "••••••••••••••••"
@@ -768,7 +785,6 @@ private const val SECTIONS_BAR = "explorer-sections"
 private const val ARRANGE_BAR = "explorer-arrange"
 private const val MOVE_BAR = "explorer-move"
 private const val ENTRANCE_RANK_LIMIT = 16
-private const val ENTRANCE_SHIFT = 14
 private const val HIDDEN_ALPHA = 0.5f
 private const val TIGHT_SPACING = 0.5f
 private const val ICON_AFTER = 0.35f

@@ -70,7 +70,7 @@ class HoldMenuOption(val glyph: String, val label: String, val tint: Color, val 
 class HoldMenuRequest(
     val anchor: Rect,
     val finger: Offset,
-    val options: List<HoldMenuOption>,
+    val rows: List<List<HoldMenuOption>>,
     val face: (@Composable () -> Unit)? = null,
     val isCard: Boolean = false,
     val onLanded: () -> Unit = {},
@@ -163,54 +163,38 @@ private fun HoldMenuView(
                 .then(if (isLive) Modifier.pointerInput(Unit) { detectTapGestures { onDismiss() } } else Modifier),
         )
         if (face != null && lifted != null) LiftedFace(menu, lifted, travel, swell, face)
-        val options = menu.options
+        val rows = menu.rows.filter { it.isNotEmpty() }
         val pill = with(density) { PILL_HEIGHT.toPx() }
         val gap = with(density) { MENU_GAP.toPx() }
-        val clear = with(density) { FINGER_CLEAR.toPx() }
-        val safeTop = bars.getTop(density) + with(density) { (topRoom + MENU_GAP).toPx() }
         val safeBottom = screenHeight - bars.getBottom(density) - with(density) { (bottomRoom + MENU_GAP).toPx() }
-        val stack = options.size * pill + (options.size - 1).coerceAtLeast(0) * gap
-        val below = min(menu.anchor.bottom, menu.finger.y + clear) + gap
-        val above = max(menu.anchor.top, menu.finger.y - clear) - gap
-        val roomBelow = safeBottom - below
-        val roomAbove = above - safeTop
-        val isUpperHalf = menu.finger.y < screenHeight / 2f
-        val isLeft = menu.finger.x < screenWidth / 2f
-        val prefersDownward = when {
-            isUpperHalf && roomBelow >= stack -> true
-            !isUpperHalf && roomAbove >= stack -> false
-            else -> roomBelow >= roomAbove
-        }
-        val nearTop = if (prefersDownward) below.coerceAtMost(safeBottom - stack) else (above - stack).coerceAtLeast(safeTop)
-        val clashes = lifted != null && nearTop < lifted.bottom + gap && nearTop + stack > lifted.top - gap
-        val isDownward = prefersDownward || clashes
-        val top = if (clashes && lifted != null) lifted.bottom + gap * UNDER_LIFT_GAPS else nearTop
-        val ordered = if (isDownward) options else options.reversed()
+        val stack = rows.size * pill + (rows.size - 1).coerceAtLeast(0) * gap
+        val under = (lifted?.bottom ?: menu.anchor.bottom) + gap
+        val top = under.coerceAtMost((safeBottom - stack).coerceAtLeast(under.coerceAtMost(safeBottom)))
         Column(
             Modifier.layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
                 val margin = MENU_GAP.toPx()
-                val left = when {
-                    clashes && lifted != null -> if (isLeft) lifted.left else lifted.right - placeable.width
-                    isLeft -> menu.finger.x - SIDE_REACH.toPx()
-                    else -> menu.finger.x + SIDE_REACH.toPx() - placeable.width
-                }
+                val left = menu.finger.x - placeable.width / 2f
                 layout(constraints.maxWidth, constraints.maxHeight) {
                     placeable.place(left.coerceIn(margin, (screenWidth - placeable.width - margin).coerceAtLeast(margin)).roundToInt(), top.roundToInt())
                 }
             },
             verticalArrangement = Arrangement.spacedBy(MENU_GAP),
-            horizontalAlignment = if (isLeft) Alignment.Start else Alignment.End,
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            ordered.forEachIndexed { index, option ->
-                val order = if (isDownward) index else ordered.size - 1 - index
-                MenuPill(option, isArmed = armed === option, order, isDownward, isLeft, isLive) {
-                    if (option.isDestructive && armed !== option) {
-                        armed = option
-                    } else {
-                        if (option.isDestructive) onRemoving()
-                        onDismiss()
-                        option.action()
+            var order = 0
+            rows.forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(MENU_GAP)) {
+                    row.forEach { option ->
+                        MenuPill(option, isArmed = armed === option, order++, isLive) {
+                            if (option.isDestructive && armed !== option) {
+                                armed = option
+                            } else {
+                                if (option.isDestructive) onRemoving()
+                                onDismiss()
+                                option.action()
+                            }
+                        }
                     }
                 }
             }
@@ -254,7 +238,7 @@ private fun LiftedFace(
 }
 
 @Composable
-private fun MenuPill(option: HoldMenuOption, isArmed: Boolean, order: Int, isDownward: Boolean, isLeft: Boolean, isLive: Boolean, onChosen: () -> Unit) {
+private fun MenuPill(option: HoldMenuOption, isArmed: Boolean, order: Int, isLive: Boolean, onChosen: () -> Unit) {
     val context = LocalContext.current
     val appear = remember { Animatable(0f) }
     val press = remember { Animatable(1f) }
@@ -272,8 +256,8 @@ private fun MenuPill(option: HoldMenuOption, isArmed: Boolean, order: Int, isDow
                 alpha = shown.coerceIn(0f, 1f)
                 scaleX = (MENU_SHRINK + (1f - MENU_SHRINK) * shown) * press.value
                 scaleY = scaleX
-                translationY = (1f - shown) * MENU_RISE.toPx() * if (isDownward) -1f else 1f
-                transformOrigin = TransformOrigin(if (isLeft) 0f else 1f, if (isDownward) 0f else 1f)
+                translationY = (1f - shown) * -MENU_RISE.toPx()
+                transformOrigin = TransformOrigin.Center
             }
             .clip(Shapes.capsule)
             .background(if (isArmed) Palette.destructive else PILL_FILL)
@@ -319,14 +303,11 @@ private fun MenuPill(option: HoldMenuOption, isArmed: Boolean, order: Int, isDow
 private val PILL_HEIGHT = 46.dp
 private val PILL_FILL by lazy { Palette.panelSolid.copy(alpha = 0.94f) }
 private val MENU_GAP = 8.dp
-private val FINGER_CLEAR = 44.dp
-private val SIDE_REACH = 28.dp
 private val MENU_RISE = 16.dp
 private val LIFT_SIDE = 12.dp
 private val LIFT_GAP = 12.dp
 private val LIFT_MINIMUM_HEIGHT = 64.dp
 private val EDGE_WIDTH = 1.dp
-private const val UNDER_LIFT_GAPS = 1.5f
 private const val MENU_SCRIM = 0.3f
 private const val MENU_SHRINK = 0.6f
 private const val MENU_PRESSED = 0.94f

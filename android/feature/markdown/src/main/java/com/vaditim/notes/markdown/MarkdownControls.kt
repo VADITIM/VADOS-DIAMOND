@@ -1,25 +1,21 @@
 package com.vaditim.notes.markdown
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -33,12 +29,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
-import com.vaditim.notes.design.Faces
 import com.vaditim.notes.design.Glyph
 import com.vaditim.notes.design.LineSpacing
 import com.vaditim.notes.design.LocalAccent
@@ -46,61 +43,57 @@ import com.vaditim.notes.design.Motion
 import com.vaditim.notes.design.Palette
 import com.vaditim.notes.design.Preferences
 import com.vaditim.notes.design.Shapes
-import com.vaditim.notes.design.TextFace
 import com.vaditim.notes.design.TextSize
 import com.vaditim.notes.design.Type
 import com.vaditim.notes.design.glass
 import com.vaditim.notes.design.pressable
 import com.vaditim.notes.ui.TopButton
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
-internal fun faceOf(face: TextFace): FontFamily = when (face) {
-    TextFace.SANS -> Faces.sans
-    TextFace.SERIF -> FontFamily.Serif
-    TextFace.MONO -> Faces.code
-}
+private class EditAction(val glyph: String?, val label: String, val edit: (TextFieldValue) -> TextFieldValue)
+
+private val markdownActions = listOf(
+    EditAction("bold", "Bold") { MarkdownEditing.wrap(it, "**") },
+    EditAction("italic", "Italic") { MarkdownEditing.wrap(it, "*") },
+    EditAction("underline", "Underline") { MarkdownEditing.wrap(it, "<u>", "</u>") },
+    EditAction("strikethrough", "Strike") { MarkdownEditing.wrap(it, "~~") },
+    EditAction("heading", "Heading") { MarkdownEditing.cycleHeading(it) },
+    EditAction("list_bullet", "List") { MarkdownEditing.toggleLinePrefix(it, "- ", listOf("1. ", "- [ ] ", "- [x] ")) },
+    EditAction("list_numbered", "Numbered") { MarkdownEditing.toggleLinePrefix(it, "1. ", listOf("- ", "- [ ] ", "- [x] ")) },
+    EditAction("check", "Task") { MarkdownEditing.toggleLinePrefix(it, "- [ ] ", listOf("- [x] ", "- ", "1. ")) },
+    EditAction(null, ">") { MarkdownEditing.toggleLinePrefix(it, "> ") },
+    EditAction("code", "Code") { MarkdownEditing.wrap(it, "`") },
+    EditAction(null, "```") { MarkdownEditing.codeBlock(it) },
+    EditAction(null, "[[ ]]") { MarkdownEditing.wrap(it, "[[", "]]") },
+)
 
 @Composable
-internal fun BoxScope.MarkdownControls(onPicture: () -> Unit) {
+internal fun BoxScope.MarkdownControls(onPicture: () -> Unit, onEdit: ((TextFieldValue) -> TextFieldValue) -> Unit) {
     val accent = LocalAccent.current
     val isRendered by Preferences.isMarkdownRendered
+    val picturePop = rememberPop(0)
+    val navigationPop = rememberPop(1)
+    val renderPop = rememberPop(2)
     var isOpen by remember { mutableStateOf(false) }
-    val renderPop = rememberPop(0)
-    val settingsPop = rememberPop(1)
-    val picturePop = rememberPop(2)
-    Box(
-        Modifier
-            .align(Alignment.TopEnd)
-            .statusBarsPadding()
-            .padding(top = RENDER_TOP, end = 16.dp)
-            .graphicsLayer { pop(renderPop.value) },
-    ) {
+    val corner = Modifier.navigationBarsPadding().imePadding().padding(bottom = EDGE, start = EDGE, end = EDGE)
+    Box(corner.align(Alignment.BottomStart).graphicsLayer { pop(picturePop.value) }) {
+        TopButton(onClick = onPicture) { Glyph("image", Palette.textBright, size = 20.dp) }
+    }
+    Box(corner.align(Alignment.BottomEnd).graphicsLayer { pop(renderPop.value) }) {
         TopButton(onClick = { Preferences.setMarkdownRendered(!isRendered) }) {
             Glyph(if (isRendered) "eye" else "code", if (isRendered) accent else Palette.textBright, size = 20.dp)
         }
     }
-    val stripWidth = LocalConfiguration.current.screenWidthDp.dp - STRIP_ROOM
-    Row(
-        Modifier
-            .align(Alignment.BottomEnd)
-            .navigationBarsPadding()
-            .imePadding()
-            .padding(end = 16.dp, bottom = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    Column(
+        corner.align(Alignment.BottomCenter),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Box(Modifier.padding(end = 8.dp).graphicsLayer { pop(picturePop.value) }) {
-            TopButton(onClick = onPicture) { Glyph("image", Palette.textBright, size = 20.dp) }
-        }
-        AnimatedVisibility(
-            isOpen,
-            enter = expandHorizontally(tween(Motion.state, easing = Motion.powerTwoOut), expandFrom = Alignment.End) + fadeIn(tween(Motion.state, Motion.press)),
-            exit = shrinkHorizontally(tween(Motion.release, easing = Motion.powerTwoIn), shrinkTowards = Alignment.End) + fadeOut(tween(Motion.press)),
-        ) {
-            Row(Modifier.padding(end = 8.dp).widthIn(max = stripWidth).glass(Shapes.capsule)) {
-                SettingsStrip()
-            }
-        }
-        Box(Modifier.graphicsLayer { pop(settingsPop.value) }) {
+        SecondaryNavigation(isOpen, onEdit)
+        Box(Modifier.graphicsLayer { pop(navigationPop.value) }) {
             TopButton(onClick = { isOpen = !isOpen }) {
                 Glyph(if (isOpen) "close" else "text_size", if (isOpen) accent else Palette.textBright, size = 20.dp)
             }
@@ -109,40 +102,95 @@ internal fun BoxScope.MarkdownControls(onPicture: () -> Unit) {
 }
 
 @Composable
-private fun SettingsStrip() {
+private fun SecondaryNavigation(isOpen: Boolean, onEdit: ((TextFieldValue) -> TextFieldValue) -> Unit) {
+    val circle = remember { Animatable(0f) }
+    val width = remember { Animatable(0f) }
+    val chips = remember { Animatable(0f) }
+    LaunchedEffect(isOpen) {
+        if (isOpen) {
+            circle.animateTo(1f, tween(OPEN_CIRCLE, easing = Motion.backOut))
+            width.animateTo(1f, tween(OPEN_WIDTH, easing = Motion.powerThreeInOut))
+            chips.animateTo(1f, tween(OPEN_CHIPS))
+        } else {
+            chips.animateTo(0f, tween(CLOSE_CHIPS))
+            width.animateTo(0f, tween(CLOSE_WIDTH, easing = Motion.powerTwoIn))
+            circle.animateTo(0f, tween(CLOSE_CIRCLE, easing = Motion.backIn))
+        }
+    }
+    if (circle.value <= 0f && !isOpen) return
     val textSize by Preferences.textSize
-    val isStyled by Preferences.isStyledWhileTyping
-    val textFace by Preferences.textFace
     val lineSpacing by Preferences.lineSpacing
-    Row(
-        Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    val maximum = LocalConfiguration.current.screenWidthDp.dp - STRIP_ROOM
+    val chipCount = markdownActions.size + TextSize.entries.size + LineSpacing.entries.size
+    Box(
+        Modifier
+            .graphicsLayer { pop(circle.value) }
+            .layout { measurable, constraints ->
+                val diameter = STRIP_HEIGHT.roundToPx()
+                val full = measurable.maxIntrinsicWidth(diameter).coerceAtMost(maximum.roundToPx())
+                val shown = (diameter + (full - diameter) * width.value).roundToInt().coerceAtLeast(diameter)
+                val placeable = measurable.measure(constraints.copy(minWidth = shown, maxWidth = shown, minHeight = diameter, maxHeight = diameter))
+                layout(shown, diameter) { placeable.place(0, 0) }
+            }
+            .glass(Shapes.capsule),
+        contentAlignment = Alignment.Center,
     ) {
-        TextSize.entries.forEach { size -> StripChip(size.name.take(1), size == textSize) { Preferences.setTextSize(size) } }
-        StripDivider()
-        TextFace.entries.forEach { face -> StripChip(face.name, face == textFace) { Preferences.setTextFace(face) } }
-        StripDivider()
-        LineSpacing.entries.forEach { spacing -> StripChip(spacing.name, spacing == lineSpacing) { Preferences.setLineSpacing(spacing) } }
-        StripDivider()
-        StripChip("Style", isStyled) { Preferences.setStyledWhileTyping(!isStyled) }
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            var place = 0
+            markdownActions.forEach { action ->
+                val share = chipShare(chips.value, place++, chipCount)
+                StripChip(action.glyph, action.label, isOn = false, share) { onEdit(action.edit) }
+            }
+            StripDivider(chipShare(chips.value, place, chipCount))
+            TextSize.entries.forEach { size ->
+                val share = chipShare(chips.value, place++, chipCount)
+                StripChip(null, size.name.take(1), size == textSize, share) { Preferences.setTextSize(size) }
+            }
+            StripDivider(chipShare(chips.value, place, chipCount))
+            LineSpacing.entries.forEach { spacing ->
+                val share = chipShare(chips.value, place++, chipCount)
+                StripChip(null, spacing.name.take(1) + "↕", spacing == lineSpacing, share) { Preferences.setLineSpacing(spacing) }
+            }
+        }
+    }
+}
+
+private fun chipShare(progress: Float, place: Int, count: Int): Float {
+    val start = place.toFloat() / count * CHIP_SPREAD
+    return Motion.backOut.transform(((progress - start) / (1f - CHIP_SPREAD)).coerceIn(0f, 1f))
+}
+
+@Composable
+private fun StripChip(glyph: String?, label: String, isOn: Boolean, share: Float, onClick: () -> Unit) {
+    val accent = LocalAccent.current
+    Box(
+        Modifier
+            .graphicsLayer {
+                scaleX = share
+                scaleY = share
+                alpha = share.coerceIn(0f, 1f)
+                transformOrigin = TransformOrigin.Center
+            }
+            .pressable(onClick = onClick)
+            .clip(Shapes.capsule)
+            .background(if (isOn) accent.copy(alpha = CHIP_WASH) else androidx.compose.ui.graphics.Color.Transparent)
+            .height(CHIP_HEIGHT)
+            .widthIn(min = CHIP_HEIGHT)
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (glyph != null) Glyph(glyph, if (isOn) accent else Palette.textBright, size = 19.dp)
+        else BasicText(label, style = Type.action.copy(color = if (isOn) accent else Palette.textMuted))
     }
 }
 
 @Composable
-private fun StripChip(label: String, isOn: Boolean, onClick: () -> Unit) {
-    val accent = LocalAccent.current
-    val ground by animateColorAsState(if (isOn) accent.copy(alpha = CHIP_WASH) else Color.Transparent, tween(Motion.state), label = "strip-ground")
-    val ink by animateColorAsState(if (isOn) accent else Palette.textMuted, tween(Motion.state), label = "strip-ink")
-    Box(
-        Modifier.pressable(onClick = onClick).clip(Shapes.capsule).background(ground).height(CHIP_HEIGHT).padding(horizontal = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) { BasicText(label.uppercase(), style = Type.action.copy(color = ink)) }
-}
-
-@Composable
-private fun StripDivider() {
-    Spacer(Modifier.padding(horizontal = 4.dp).width(1.dp).height(DIVIDER_HEIGHT).background(Palette.divider))
+private fun StripDivider(share: Float) {
+    Spacer(Modifier.graphicsLayer { scaleY = share; alpha = share.coerceIn(0f, 1f) }.padding(horizontal = 4.dp).width(1.dp).height(DIVIDER_HEIGHT).background(Palette.divider))
 }
 
 @Composable
@@ -155,16 +203,22 @@ private fun rememberPop(rank: Int): Animatable<Float, *> {
     return pop
 }
 
-private fun androidx.compose.ui.graphics.GraphicsLayerScope.pop(share: Float) {
+private fun GraphicsLayerScope.pop(share: Float) {
     alpha = share.coerceIn(0f, 1f)
     scaleX = share
     scaleY = share
-    rotationZ = (1f - share) * POP_TURN
 }
 
-private val RENDER_TOP = 62.dp
-private val STRIP_ROOM = 84.dp
-private val CHIP_HEIGHT = 34.dp
+private val EDGE = 16.dp
+private val STRIP_ROOM = 152.dp
+private val STRIP_HEIGHT = 48.dp
+private val CHIP_HEIGHT = 36.dp
 private val DIVIDER_HEIGHT = 18.dp
 private const val CHIP_WASH = 0.16f
-private const val POP_TURN = -90f
+private const val CHIP_SPREAD = 0.55f
+private const val OPEN_CIRCLE = 160
+private const val OPEN_WIDTH = 220
+private const val OPEN_CHIPS = 320
+private const val CLOSE_CHIPS = 140
+private const val CLOSE_WIDTH = 140
+private const val CLOSE_CIRCLE = 100

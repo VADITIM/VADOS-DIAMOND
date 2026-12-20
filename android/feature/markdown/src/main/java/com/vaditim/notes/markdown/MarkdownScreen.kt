@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
 import com.vaditim.notes.design.Preferences
 import com.vaditim.notes.design.LineSpacing
-import com.vaditim.notes.design.TextFace
+import com.vaditim.notes.design.Faces
 import com.vaditim.notes.design.TextSize
 import com.vaditim.notes.ui.ChoiceRow
 import com.vaditim.notes.ui.ChromePage
@@ -55,6 +55,21 @@ import com.vaditim.notes.design.Motion
 import com.vaditim.notes.design.Palette
 import com.vaditim.notes.design.Type
 import com.vaditim.notes.vault.ImageAlignment
+import com.vaditim.notes.vault.InlineImage
+import com.vaditim.notes.design.Haptics
+import android.os.SystemClock
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalTextToolbar
+import androidx.compose.ui.platform.TextToolbar
+import androidx.compose.ui.platform.TextToolbarStatus
+import androidx.compose.ui.zIndex
 import com.vaditim.notes.vault.MarkdownImages
 import com.vaditim.notes.vault.Vault
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -126,9 +141,8 @@ fun MarkdownScreen(vault: Vault, path: VaultPath, owner: Any, onBack: () -> Unit
     BackHandler(onBack = leave)
 
     val textSize by Preferences.textSize
-    val isStyled by Preferences.isStyledWhileTyping
+    val isStyled = true
     val isRendered by Preferences.isMarkdownRendered
-    val textFace by Preferences.textFace
     val lineSpacing by Preferences.lineSpacing
     val editing = value?.let { editingLine(it) } ?: IntRange.EMPTY
     val density = LocalDensity.current
@@ -176,14 +190,15 @@ fun MarkdownScreen(vault: Vault, path: VaultPath, owner: Any, onBack: () -> Unit
             settings = {
                 SettingsSection("Text note") {
                     ChoiceRow("Text size", TextSize.entries, textSize, labelOf = { it.name.take(1) }, onSelect = Preferences::setTextSize)
-                    ToggleRow("Style while typing", isStyled, Preferences::setStyledWhileTyping)
                     ToggleRow("Rendered", isRendered, Preferences::setMarkdownRendered)
-                    ChoiceRow("Face", TextFace.entries, textFace, labelOf = { it.name }, onSelect = Preferences::setTextFace)
                     ChoiceRow("Spacing", LineSpacing.entries, lineSpacing, labelOf = { it.name.take(1) }, onSelect = Preferences::setLineSpacing)
                 }
             },
             overlay = {
-                MarkdownControls(onPicture = { pickPicture.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
+                MarkdownControls(
+                    onPicture = { pickPicture.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    onEdit = { edit -> value?.let { current -> value = edit(current) } },
+                )
                 CreateSheet(renaming, onDismiss = { renaming = null })
             },
         ),
@@ -199,7 +214,23 @@ fun MarkdownScreen(vault: Vault, path: VaultPath, owner: Any, onBack: () -> Unit
         val cutKey = remember { Any() }
         val screenHeight = with(LocalDensity.current) { LocalConfiguration.current.screenHeightDp.dp.toPx() }
         DisposableEffect(cuts) { onDispose { cuts?.remove(cutKey) } }
+        val pressTracker = remember { PressTracker() }
+        val platformToolbar = LocalTextToolbar.current
+        val quietToolbar = remember(platformToolbar) { QuietToolbar(platformToolbar, pressTracker) }
+        val moveImage = { image: InlineImage, dropY: Float ->
+            val result = layout
+            val now = value
+            if (result != null && now != null) {
+                val shown = result.getOffsetForPosition(Offset(0f, dropY.coerceIn(0f, result.size.height.toFloat())))
+                val target = CollapseMapping(collapses).transformedToOriginal(shown)
+                Pictures.move(now.text, image, target)?.let { moved ->
+                    value = TextFieldValue(moved, TextRange(moved.length.coerceAtMost(now.selection.max)))
+                    Haptics.confirm(context)
+                }
+            }
+        }
         PullToSync(Modifier.fillMaxSize()) {
+          CompositionLocalProvider(LocalTextToolbar provides quietToolbar) {
             BasicTextField(
                 value = current,
                 onValueChange = { next ->
@@ -207,7 +238,7 @@ fun MarkdownScreen(vault: Vault, path: VaultPath, owner: Any, onBack: () -> Unit
                     value = MarkdownEditing.closeFence(current, MarkdownEditing.continueList(current, repaired))
                 },
                 textStyle = Type.body.copy(
-                    fontFamily = faceOf(textFace),
+                    fontFamily = Faces.sans,
                     fontSize = Type.body.fontSize * textSize.scale,
                     lineHeight = Type.body.lineHeight * textSize.scale * lineSpacing.scale,
                 ),
@@ -228,15 +259,24 @@ fun MarkdownScreen(vault: Vault, path: VaultPath, owner: Any, onBack: () -> Unit
                         },
                     ) {
                         inner()
-                        PictureOverlay(current.text, pictureLines, collapses, layout, available, onAspect = { key, aspect -> if (aspects[key] != aspect) aspects[key] = aspect })
+                        PictureOverlay(current.text, pictureLines, collapses, layout, available, onAspect = { key, aspect -> if (aspects[key] != aspect) aspects[key] = aspect }, onMove = moveImage)
                     }
                 },
                 modifier = Modifier
                     .fillMaxSize()
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                pressTracker.track(event.changes.any { it.pressed }, viewConfiguration.longPressTimeoutMillis)
+                            }
+                        }
+                    }
                     .imePadding()
                     .verticalScroll(scroll)
                     .padding(start = TEXT_SIDE, end = TEXT_SIDE, top = top, bottom = TEXT_BOTTOM),
             )
+          }
         }
     }
 }
@@ -265,7 +305,7 @@ private fun lineAreas(text: TextLayoutResult, origin: Offset, screenHeight: Floa
     }
 }
 @Composable
-private fun PictureOverlay(text: String, lines: List<PictureLine>, collapses: List<Collapse>, layout: TextLayoutResult?, available: Float, onAspect: (String, Float) -> Unit) {
+private fun PictureOverlay(text: String, lines: List<PictureLine>, collapses: List<Collapse>, layout: TextLayoutResult?, available: Float, onAspect: (String, Float) -> Unit, onMove: (InlineImage, Float) -> Unit) {
     if (layout == null || lines.isEmpty()) return
     val mapping = remember(collapses) { CollapseMapping(collapses) }
     val density = LocalDensity.current
@@ -281,24 +321,110 @@ private fun PictureOverlay(text: String, lines: List<PictureLine>, collapses: Li
             ImageAlignment.END -> available - rowWidth
         }.coerceAtLeast(0f)
         for (frame in line.frames) {
-            key(frame.key) { PictureFrameView(text, frame, left.dp, top, onAspect) }
+            key(frame.key) { PictureFrameView(text, frame, left.dp, top, onAspect, onMove) }
             left += frame.width + Pictures.GAP
         }
     }
 }
 
 @Composable
-private fun PictureFrameView(text: String, frame: PictureFrame, left: Dp, top: Dp, onAspect: (String, Float) -> Unit) {
+private fun PictureFrameView(text: String, frame: PictureFrame, left: Dp, top: Dp, onAspect: (String, Float) -> Unit, onMove: (InlineImage, Float) -> Unit) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val lift = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    var dragY by remember { mutableStateOf(0f) }
+    var dragX by remember { mutableStateOf(0f) }
+    val move by rememberUpdatedState(onMove)
+    val image by rememberUpdatedState(frame.image)
     val bitmap by produceState(Pictures.cached(frame.key), frame.key) {
         if (value == null) value = Pictures.decode(frame.key, frame.image.data(text))
     }
     val shown = bitmap
     LaunchedEffect(shown) { if (shown != null && shown.height > 0) onAspect(frame.key, shown.width.toFloat() / shown.height) }
-    val modifier = Modifier.offset(left, top).size(frame.width.dp, frame.height.dp).clip(RoundedCornerShape(PICTURE_CORNER))
+    val modifier = Modifier
+        .offset(left, top)
+        .zIndex(if (lift.value > 0f) 1f else 0f)
+        .graphicsLayer {
+            translationX = dragX
+            translationY = dragY
+            val scale = 1f + LIFT_SWELL * lift.value
+            scaleX = scale
+            scaleY = scale
+            shadowElevation = LIFT_SHADOW * lift.value * density.density
+            shape = RoundedCornerShape(PICTURE_CORNER)
+        }
+        .pointerInput(frame.key) {
+            detectDragGesturesAfterLongPress(
+                onDragStart = {
+                    Haptics.tick(context)
+                    scope.launch { lift.animateTo(1f, spring(LIFT_DAMPING, LIFT_STIFFNESS)) }
+                },
+                onDrag = { change, amount ->
+                    change.consume()
+                    dragX += amount.x
+                    dragY += amount.y
+                },
+                onDragEnd = {
+                    val dropY = with(density) { (top + frame.height.dp / 2).toPx() } + dragY
+                    move(image, dropY)
+                    dragX = 0f
+                    dragY = 0f
+                    scope.launch { lift.animateTo(0f, tween(Motion.release, easing = Motion.powerTwoOut)) }
+                },
+                onDragCancel = {
+                    dragX = 0f
+                    dragY = 0f
+                    scope.launch { lift.animateTo(0f, tween(Motion.release, easing = Motion.powerTwoOut)) }
+                },
+            )
+        }
+        .size(frame.width.dp, frame.height.dp)
+        .clip(RoundedCornerShape(PICTURE_CORNER))
     if (shown == null) Box(modifier.background(Palette.sunken))
     else Image(shown, frame.image.label, modifier, contentScale = ContentScale.Crop)
 }
 
+private class PressTracker {
+    private var downAt = -1L
+    private var longEndedAt = -1L
+
+    fun track(isPressed: Boolean, longPress: Long) {
+        val now = SystemClock.uptimeMillis()
+        if (isPressed && downAt < 0) downAt = now
+        if (!isPressed && downAt >= 0) {
+            if (now - downAt >= longPress) longEndedAt = now
+            downAt = -1
+        }
+        threshold = longPress
+    }
+
+    private var threshold = 500L
+
+    val isLongPress: Boolean
+        get() {
+            val now = SystemClock.uptimeMillis()
+            return (downAt >= 0 && now - downAt >= threshold) || (longEndedAt >= 0 && now - longEndedAt < AFTER_LONG_PRESS)
+        }
+}
+
+private class QuietToolbar(private val platform: TextToolbar, private val tracker: PressTracker) : TextToolbar {
+    override val status: TextToolbarStatus get() = platform.status
+
+    override fun hide() = platform.hide()
+
+    override fun showMenu(rect: Rect, onCopyRequested: (() -> Unit)?, onPasteRequested: (() -> Unit)?, onCutRequested: (() -> Unit)?, onSelectAllRequested: (() -> Unit)?) {
+        val hasSelection = onCopyRequested != null || onCutRequested != null
+        if (hasSelection || tracker.isLongPress) platform.showMenu(rect, onCopyRequested, onPasteRequested, onCutRequested, onSelectAllRequested)
+        else if (platform.status == TextToolbarStatus.Shown) platform.hide()
+    }
+}
+
+private const val AFTER_LONG_PRESS = 700L
+private const val LIFT_SWELL = 0.06f
+private const val LIFT_SHADOW = 18f
+private const val LIFT_DAMPING = 0.5f
+private const val LIFT_STIFFNESS = 600f
 private val PICTURE_CORNER = 10.dp
 private val TEXT_SIDE = 20.dp
 private val TEXT_TOP = 72.dp

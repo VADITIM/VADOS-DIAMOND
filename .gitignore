@@ -9,3 +9,7 @@ build/
 package/
 *.ipa
 *.zip
+
+android/signing/
+*.keystore
+*.jks
