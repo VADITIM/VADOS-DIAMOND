@@ -39,8 +39,10 @@ jobs:
             echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/diamond.keystore"
             echo "DIAMOND_KEYSTORE=$RUNNER_TEMP/diamond.keystore" >> "$GITHUB_ENV"
             echo "SIGNED=yes" >> "$GITHUB_ENV"
+          elif [ -f android/signing/diamond.keystore ]; then
+            echo "SIGNED=yes" >> "$GITHUB_ENV"
           else
-            echo "::warning::DIAMOND_KEYSTORE_BASE64 is not set: the APK is signed with a throwaway key and no release is published."
+            echo "::warning::No signing key: the APK is signed with a throwaway key and no release is published."
           fi
       - name: Build the APK
         working-directory: android

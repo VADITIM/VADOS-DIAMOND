@@ -7,8 +7,10 @@ plugins {
 val appVersion = rootProject.file("../VERSION").readText().trim()
 val versionParts = appVersion.split('.').map { it.toInt() }
 
-val signingStore = System.getenv("DIAMOND_KEYSTORE")?.takeIf { it.isNotBlank() }?.let(::file)
-    ?: rootProject.file("signing/diamond.keystore").takeIf { it.exists() }
+val signingFromEnvironment = System.getenv("DIAMOND_KEYSTORE")?.takeIf { it.isNotBlank() }?.let(::file)
+val signingStore = signingFromEnvironment ?: rootProject.file("signing/diamond.keystore").takeIf { it.exists() }
+val signingSecret = if (signingFromEnvironment != null) "android" else "diamond-signing"
+val signingAlias = if (signingFromEnvironment != null) "androiddebugkey" else "diamond"
 
 android {
     namespace = "com.vaditim.notes"
@@ -26,14 +28,17 @@ android {
         if (signingStore != null) {
             create("diamond") {
                 storeFile = signingStore
-                storePassword = System.getenv("DIAMOND_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() } ?: "android"
-                keyAlias = System.getenv("DIAMOND_KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "androiddebugkey"
-                keyPassword = System.getenv("DIAMOND_KEY_PASSWORD") ?: System.getenv("DIAMOND_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() } ?: "android"
+                storePassword = System.getenv("DIAMOND_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() } ?: signingSecret
+                keyAlias = System.getenv("DIAMOND_KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: signingAlias
+                keyPassword = System.getenv("DIAMOND_KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: System.getenv("DIAMOND_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() } ?: signingSecret
             }
         }
     }
 
     buildTypes {
+        debug {
+            signingConfigs.findByName("diamond")?.let { signingConfig = it }
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
