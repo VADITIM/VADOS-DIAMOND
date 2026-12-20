@@ -174,6 +174,8 @@ private fun HoldMenuView(
         val under = (lifted?.bottom ?: menu.anchor.bottom) + gap
         val top = under.coerceAtMost((safeBottom - stack).coerceAtLeast(under.coerceAtMost(safeBottom)))
         val count = rows.sumOf { it.size }
+        val settledWidth = remember(menu) { intArrayOf(0) }
+        val middle = (lifted ?: menu.anchor).center.x
         Layout(
             content = {
                 var order = 0
@@ -197,10 +199,11 @@ private fun HoldMenuView(
             val margin = MENU_GAP.toPx()
             val widest = rows.maxOfOrNull { it.size } ?: 1
             val fit = ((constraints.maxWidth - 2 * spacing - (widest - 1) * spacing) / widest).coerceAtLeast(0)
-            val pillWidth = measurables.maxOfOrNull { it.maxIntrinsicWidth(PILL_HEIGHT.roundToPx()) }?.coerceAtMost(fit) ?: 0
+            if (settledWidth[0] == 0) settledWidth[0] = measurables.maxOfOrNull { it.maxIntrinsicWidth(PILL_HEIGHT.roundToPx()) } ?: 0
+            val pillWidth = settledWidth[0].coerceAtMost(fit)
             val placeables = measurables.map { it.measure(Constraints.fixed(pillWidth, PILL_HEIGHT.roundToPx())) }
             val menuWidth = widest * pillWidth + (widest - 1) * spacing
-            val centre = menu.finger.x.coerceIn(margin + menuWidth / 2f, (screenWidth - margin - menuWidth / 2f).coerceAtLeast(margin + menuWidth / 2f))
+            val centre = middle.coerceIn(margin + menuWidth / 2f, (screenWidth - margin - menuWidth / 2f).coerceAtLeast(margin + menuWidth / 2f))
             layout(constraints.maxWidth, constraints.maxHeight) {
                 var index = 0
                 rows.forEachIndexed { rowIndex, row ->
@@ -312,11 +315,26 @@ private fun MenuPill(option: HoldMenuOption, isArmed: Boolean, order: Int, count
         horizontalArrangement = Arrangement.Center,
     ) {
         if (isArmed) {
-            Glyph("check", Palette.sunkenDeep, size = 19.dp)
-            Row(Modifier.padding(start = 12.dp)) { ConfirmLabel() }
+            Row(Modifier.fitInside(), verticalAlignment = Alignment.CenterVertically) {
+                Glyph("check", Palette.sunkenDeep, size = 19.dp)
+                Row(Modifier.padding(start = 12.dp)) { ConfirmLabel() }
+            }
         } else {
             Glyph(option.glyph, if (option.isDestructive) ink else option.tint, size = 19.dp)
             BasicText(option.label, Modifier.padding(start = 12.dp), style = TextStyle(fontFamily = Faces.sans, fontWeight = FontWeight.Medium, fontSize = LABEL_SIZE.sp, color = ink))
+        }
+    }
+}
+
+private fun Modifier.fitInside(): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity))
+    val width = min(placeable.width, constraints.maxWidth)
+    val shrink = if (placeable.width > 0) width.toFloat() / placeable.width else 1f
+    layout(width, placeable.height) {
+        placeable.placeWithLayer((width - placeable.width) / 2, 0) {
+            scaleX = shrink
+            scaleY = shrink
+            transformOrigin = TransformOrigin.Center
         }
     }
 }
