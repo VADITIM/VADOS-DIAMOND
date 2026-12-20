@@ -165,7 +165,6 @@ private fun HoldMenuView(
                 .background(Color.Black.copy(alpha = MENU_SCRIM))
                 .then(if (isLive) Modifier.pointerInput(Unit) { detectTapGestures { onDismiss() } } else Modifier),
         )
-        if (face != null && lifted != null) LiftedFace(menu, lifted, travel, swell, face)
         val rows = menu.rows.filter { it.isNotEmpty() }
         val pill = with(density) { PILL_HEIGHT.toPx() }
         val gap = with(density) { MENU_GAP.toPx() }
@@ -217,6 +216,7 @@ private fun HoldMenuView(
                 }
             }
         }
+        if (face != null && lifted != null) LiftedFace(menu, lifted, travel, swell, face)
     }
 }
 
@@ -268,7 +268,7 @@ private fun MenuPill(option: HoldMenuOption, isArmed: Boolean, order: Int, count
             appear.animateTo(1f, spring(MENU_DAMPING, MENU_STIFFNESS))
         } else {
             delay((count - 1 - order).coerceAtLeast(0) * MENU_LEAVE_STAGGER)
-            appear.animateTo(0f, tween(MENU_PILL_LEAVE, easing = Motion.backIn))
+            appear.animateTo(0f, tween(MENU_PILL_LEAVE, easing = Motion.powerTwoIn))
         }
     }
     val ink = if (option.isDestructive) Palette.destructive else Palette.textBright
@@ -355,8 +355,8 @@ private const val MENU_STIFFNESS = 1100f
 private const val MENU_STAGGER = 28L
 private const val MENU_ENTER_DELAY = 70L
 private const val MENU_LEAVE = 130
-private const val MENU_LEAVE_STAGGER = 14L
-private const val MENU_PILL_LEAVE = 140
+private const val MENU_LEAVE_STAGGER = 10L
+private const val MENU_PILL_LEAVE = 160
 private val PILL_INSET = 18.dp
 private const val BURST_SWELL = 0.12f
 private const val BURST_DAMPING = 0.5f
