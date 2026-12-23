@@ -8,7 +8,8 @@ import java.io.File
 import java.security.SecureRandom
 
 object VaultLocation {
-    const val SHARED_FOLDER = "VADOS Notes"
+    const val SHARED_FOLDER = "DIAMOND"
+    private const val FORMER_FOLDER = "VADOS Notes"
     private const val EXTERNAL_STORAGE = "com.android.externalstorage.documents"
     private const val PRIVATE_FOLDER = "vault"
     private const val PREFERENCES = "device"
@@ -25,9 +26,11 @@ object VaultLocation {
         if (!isShared) return private
         val documents = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
         val shared = File(documents, folderName(chosen))
-        val previous = File(documents, SHARED_FOLDER)
-        if (shared != previous && !shared.exists() && previous.isDirectory) {
-            if (!previous.renameTo(shared)) adopt(previous, shared)
+        for (name in listOf(SHARED_FOLDER, FORMER_FOLDER)) {
+            val previous = File(documents, name)
+            if (shared != previous && !shared.exists() && previous.isDirectory) {
+                if (!previous.renameTo(shared)) adopt(previous, shared)
+            }
         }
         adopt(private, shared)
         return shared

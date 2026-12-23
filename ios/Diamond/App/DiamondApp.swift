@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct VadosNotesApp: App {
+struct DiamondApp: App {
     @StateObject private var library = Library.open()
 
     init() {

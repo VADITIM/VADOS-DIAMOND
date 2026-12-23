@@ -15,7 +15,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "VADOS-NOTES"
+rootProject.name = "DIAMOND"
 
 include(":app")
 include(":core:vault")

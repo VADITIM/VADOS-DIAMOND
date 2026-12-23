@@ -18,7 +18,7 @@ public final class GitHubRemote: GitRemote {
     private let token: String
     private let session: URLSession
     private let apiUrl = URL(string: "https://api.github.com")!
-    private let readmeContent = "# VAD/OS Notes\n\nSynced by VAD/OS Notes. Do not edit page files by hand.\n"
+    private let readmeContent = "# DIAMOND\n\nSynced by DIAMOND. Do not edit page files by hand.\n"
 
     public init(address: RepositoryAddress, token: String, session: URLSession = .shared) {
         self.address = address
@@ -45,7 +45,7 @@ public final class GitHubRemote: GitRemote {
             return created.object.sha
         }
         let content = Data(readmeContent.utf8).base64EncodedString()
-        let created: ContentsResponse = try await request("PUT", "contents/README.md", body: CreateContentsRequest(message: "Start VAD/OS Notes", content: content, branch: defaultBranch))
+        let created: ContentsResponse = try await request("PUT", "contents/README.md", body: CreateContentsRequest(message: "Start DIAMOND", content: content, branch: defaultBranch))
         if branch == defaultBranch {
             return created.commit.sha
         }

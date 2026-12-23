@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vaditim.notes.design.Glyph
@@ -88,6 +89,9 @@ class ChromePage(
     val upperKey: Any? = null,
     val upperFill: Color = Color.Transparent,
     val upper: @Composable () -> Unit = {},
+    val upperPopsItems: Boolean = false,
+    val trailKey: Any? = null,
+    val trail: @Composable () -> Unit = {},
     val leadKey: Any? = null,
     val lead: @Composable () -> Unit = {},
     val overlay: @Composable BoxScope.() -> Unit = {},
@@ -151,6 +155,7 @@ fun ChromeHost(chrome: ChromeController, modifier: Modifier = Modifier) {
                 MainBar(page, owner, chrome)
             }
         }
+        TrailCircle(page, owner, Modifier.align(Alignment.BottomEnd).then(veiled).navigationBarsPadding().imePadding().padding(end = 16.dp, bottom = 16.dp))
         Box(Modifier.fillMaxSize()) { key(owner) { page.overlay(this) } }
     }
 }
@@ -310,14 +315,82 @@ private fun UpperPill(page: ChromePage, owner: Any?) {
     var lastKey by remember { mutableStateOf(page.upperKey) }
     if (page.upperKey != null) lastKey = page.upperKey
     val fill by animateColorAsState(page.upperFill, tween(Motion.state * 2, easing = Motion.powerThreeInOut), label = "upper-fill")
-    AnimatedVisibility(page.upperKey != null, enter = TopEnter, exit = TopExit) {
-        Box(Modifier.glass(Shapes.capsule).drawBehind { drawRect(fill) }, contentAlignment = Alignment.Center) {
+    val popsItems = page.upperPopsItems
+    if (!popsItems) {
+        AnimatedVisibility(page.upperKey != null, enter = TopEnter, exit = TopExit) {
+            Box(Modifier.glass(Shapes.capsule).drawBehind { drawRect(fill) }, contentAlignment = Alignment.Center) {
+                AnimatedContent(
+                    targetState = lastKey,
+                    transitionSpec = { PopIn.togetherWith(PopOut).using(SizeTransform(clip = false) { _, _ -> tween(Motion.state * 2, easing = Motion.powerThreeInOut) }) },
+                    contentAlignment = Alignment.Center,
+                    label = "upper-pill",
+                ) { shown -> if (shown != null) key(owners[shown]) { contents[shown]?.invoke() } }
+            }
+        }
+        return
+    }
+    AnimatedVisibility(page.upperKey != null, enter = EnterTransition.None, exit = ExitTransition.None) {
+        val presence = this
+        val scale by transition.animateFloat(
+            transitionSpec = {
+                if (targetState == EnterExitState.Visible) tween(CIRCLE_POP_IN, easing = Motion.backOut)
+                else tween(CIRCLE_POP_OUT, delayMillis = ITEMS_OUT + SPREAD_OUT - SPREAD_OVERLAP, easing = Motion.backIn)
+            },
+            label = "upper-circle",
+        ) { if (it == EnterExitState.Visible) 1f else 0f }
+        val spread by transition.animateFloat(
+            transitionSpec = {
+                if (targetState == EnterExitState.Visible) tween(SPREAD_IN, delayMillis = CIRCLE_POP_IN - SPREAD_OVERLAP, easing = Motion.backOut)
+                else tween(SPREAD_OUT, delayMillis = ITEMS_OUT - SPREAD_OVERLAP, easing = Motion.backIn)
+            },
+            label = "upper-spread",
+        ) { if (it == EnterExitState.Visible) 1f else 0f }
+        Box(
+            Modifier
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .glass(Shapes.capsule)
+                .drawBehind { drawRect(fill) }
+                .layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints)
+                    val width = (placeable.height + (placeable.width - placeable.height) * spread).toInt().coerceAtLeast(placeable.height)
+                    layout(width, placeable.height) { placeable.place((width - placeable.width) / 2, 0) }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
             AnimatedContent(
                 targetState = lastKey,
-                transitionSpec = { PopIn.togetherWith(PopOut).using(SizeTransform(clip = false) { _, _ -> tween(Motion.state * 2, easing = Motion.powerThreeInOut) }) },
+                transitionSpec = {
+                    EnterTransition.None.togetherWith(ExitTransition.None)
+                        .using(SizeTransform(clip = false) { _, _ -> tween(Motion.state * 2, easing = Motion.powerThreeInOut) })
+                },
                 contentAlignment = Alignment.Center,
                 label = "upper-pill",
-            ) { shown -> if (shown != null) key(owners[shown]) { contents[shown]?.invoke() } }
+            ) { shown ->
+                val pop = with(presence) { Modifier.animateEnterExit(enter = UpperItemIn, exit = UpperItemOut) }.animateEnterExit(enter = PopIn, exit = PopOut)
+                CompositionLocalProvider(LocalButtonPop provides pop) {
+                    if (shown != null) key(owners[shown]) { contents[shown]?.invoke() }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrailCircle(page: ChromePage, owner: Any?, modifier: Modifier) {
+    val contents = remember { HashMap<Any, @Composable () -> Unit>() }
+    val owners = remember { HashMap<Any, Any?>() }
+    page.trailKey?.let {
+        contents[it] = page.trail
+        owners[it] = owner
+    }
+    var lastKey by remember { mutableStateOf(page.trailKey) }
+    if (page.trailKey != null) lastKey = page.trailKey
+    AnimatedVisibility(page.trailKey != null, modifier = modifier, enter = TopEnter, exit = TopExit) {
+        Box(Modifier.glass(Shapes.capsule).size(LEAD_SIZE), contentAlignment = Alignment.Center) {
+            lastKey?.let { shown -> key(owners[shown]) { contents[shown]?.invoke() } }
         }
     }
 }
@@ -373,3 +446,13 @@ private const val CAPTION_ALPHA = 0.62f
 private const val CAPTION_SCALE = 0.8f
 private const val GEAR_TURN = 180f
 private val LEAD_SIZE = 58.dp
+
+private const val CIRCLE_POP_IN = 140
+private const val CIRCLE_POP_OUT = 150
+private const val SPREAD_IN = 240
+private const val SPREAD_OUT = 220
+private const val SPREAD_OVERLAP = 50
+private const val ITEMS_OUT = 150
+internal const val ITEMS_IN_DELAY = CIRCLE_POP_IN + SPREAD_IN / 2 - SPREAD_OVERLAP
+internal const val ITEMS_IN = 200
+internal const val ITEMS_OUT_DURATION = ITEMS_OUT

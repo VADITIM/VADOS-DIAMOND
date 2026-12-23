@@ -1,4 +1,4 @@
-# VAD/OS Notes: Spec and Agent Roadmap
+# DIAMOND: Spec and Agent Roadmap
 
 A unified notes app for iPad, Android and Linux (Windows ships from the same desktop build). It is built like Obsidian: a vault is a plain folder tree, Markdown text notes (`.md`) and ink canvas notes (`.vnote`) live side by side in it, and any Markdown tool can open the same vault. Ink is written on the iPad and the phone, typing happens anywhere, and every device syncs through a private GitHub repo. Built as a VAD/OS app and styled with the V/AS design language.
 
@@ -585,7 +585,7 @@ A one-time conversion reads a version 1 repository and writes the vault: each no
 
 ### 13.2 Vault location
 
-The vault is `Documents/VADOS Notes` on shared storage, so Obsidian, a file manager or a sync tool on the phone see the same files. Shared storage needs All files access, which the app asks for on first launch. Without it the vault lives in the app's own storage and the explorer says so.
+The vault is `Documents/DIAMOND` on shared storage (an older `Documents/VADOS Notes` moves there on launch), so Obsidian, a file manager or a sync tool on the phone see the same files. Shared storage needs All files access, which the app asks for on first launch. Without it the vault lives in the app's own storage and the explorer says so.
 
 ### 13.3 Input
 
@@ -612,7 +612,7 @@ The explorer (the vault tree: folders, text notes and canvas notes together, cre
 
 **Text notes** have no nav pill; formatting is typed as Markdown.
 
-**Canvas notes open to read.** A button beside the graph switches between reading (pen in the button) and editing (book). Reading has no upper pill and one finger pans; its nav pill holds Export, which writes the page as a PDF to `Download/VADOS Notes`. Editing keeps the tool nav and puts a circle beside it with the current ink; tapping it opens a colour wheel of that tool's inks.
+**Canvas notes open to read.** A button beside the graph switches between reading (pen in the button) and editing (book). Reading has no upper pill and one finger pans; its nav pill holds Export, which writes the page as a PDF to `Download/DIAMOND`. Editing keeps the tool nav and puts a circle beside it with the current ink; tapping it opens a colour wheel of that tool's inks.
 
 ## 14. Roadmap after version 1
 

@@ -252,6 +252,11 @@ fun ActionRow(glyph: String, label: String, tint: Color, onClick: () -> Unit, de
     }
 }
 
+@Composable
+fun InfoRow(label: String, detail: String) {
+    SettingRow(label) { BasicText(detail.uppercase(), Modifier.padding(end = 8.dp), style = Type.microLabel) }
+}
+
 private const val LABEL_SCALE = 0.92f
 private const val ROW_PRESS = 0.98f
 private val SWITCH_WIDTH = 46.dp

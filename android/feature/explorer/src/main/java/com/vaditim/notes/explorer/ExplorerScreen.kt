@@ -16,6 +16,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +29,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
@@ -52,6 +55,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -87,6 +91,7 @@ import com.vaditim.notes.ui.SettingsSection
 import com.vaditim.notes.ui.ToggleRow
 import com.vaditim.notes.ui.TopAction
 import com.vaditim.notes.ui.UndoContent
+import com.vaditim.notes.ui.SymbolText
 import com.vaditim.notes.ui.liftOnHold
 import com.vaditim.notes.ui.rememberLiftCharge
 import com.vaditim.notes.vault.NoteKind
@@ -107,10 +112,12 @@ import com.vaditim.notes.ui.FieldRow
 import com.vaditim.notes.ui.FoldRow
 import com.vaditim.notes.ui.LocalChrome
 import com.vaditim.notes.ui.LocalSync
+import com.vaditim.notes.ui.rememberNoteDates
 import com.vaditim.notes.ui.SettingsPanel
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.onSizeChanged
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class CloudInfo(val repository: String, val storage: String, val onAllowSharedStorage: (() -> Unit)?, val onOpenStorage: () -> Unit = {})
 
@@ -210,7 +217,7 @@ fun ExplorerScreen(
         owner,
         ChromePage(
             title = if (isCloud) "Cloud" else scope.fileName,
-            caption = if (isCloud) "" else scope.parent.trail(),
+            caption = if (isCloud || scope.parent.isRoot) "" else scope.parent.trail(),
             onTitle = if (isCloud) ({ isCloudOpen = !isCloudOpen }) else ({ state.vault.entry(scope)?.let { entry -> create = renameRequest(entry, onScopeRenamed) } }),
             onBack = onBack,
             modeAction = if (state.moving == null && arranging == null && state.section != ExplorerSection.FILES) TopAction("trash", Palette.textBright) { isTrashOpen = !isTrashOpen } else null,
@@ -286,16 +293,16 @@ fun ExplorerScreen(
                 }
                 if (chrome != null) {
                     SettingsPanel(chrome, isShown = isIconOpen, onDismiss = { isIconOpen = false }, maximumHeight = CLOUD_PANEL_HEIGHT) {
-                        val styled = iconFor?.let { held -> state.tree(scope).firstNotNullOfOrNull { node -> (node.entry as? VaultEntry.Folder)?.takeIf { it.path == held.path } } ?: held }
                         IconPicker(
-                            styled,
-                            styled?.let { rememberVaultImage(state.vault.root, it) },
+                            iconFor,
+                            iconFor?.let { rememberVaultImage(state.vault.root, it) },
                             onUpload = { pickIcon.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                            onColor = { color -> styled?.let { state.setColor(scope, it, color) } },
-                        ) { glyph -> styled?.let { state.setIcon(scope, it, glyph) } }
+                            onColor = { color -> iconFor?.let { state.setColor(scope, it, color); iconFor = (state.vault.entry(it.path) as? VaultEntry.Folder) ?: it } },
+                        ) { glyph ->
+                            iconFor?.let { state.setIcon(scope, it, glyph) }
+                            isIconOpen = false
+                        }
                     }
-                }
-                if (chrome != null) {
                     SettingsPanel(chrome, isShown = isTrashOpen, onDismiss = { isTrashOpen = false }, maximumHeight = TRASH_PANEL_HEIGHT) {
                         TrashList(
                             state.trash,
@@ -316,10 +323,14 @@ fun ExplorerScreen(
         state.lifted = entry.path
         state.held = HeldRow(entry, anchor, finger, isCard)
     }
+    val holdRow = { row: ExplorerRow, anchor: Rect, finger: Offset ->
+        state.lifted = row.entry.path
+        state.held = HeldRow(row.entry, anchor, finger, caption = row.caption, counts = if (row.entry is VaultEntry.Folder) row.items to row.folders else null)
+    }
     PullToSync(
         Modifier.fillMaxSize(),
         onPull = if (isCloud || state.section != ExplorerSection.FILES) null else ({ state.revealHidden() }),
-        pullLabel = if (state.isShowingHidden) "Release to tuck away" else "Release for hidden",
+        pullLabel = if (state.isShowingHidden) "Hide" else "Reveal",
         pullGlyph = if (state.isShowingHidden) "eye_off" else "eye",
     ) {
         AnimatedContent(
@@ -332,6 +343,12 @@ fun ExplorerScreen(
             label = "explorer-section",
         ) { section ->
             val rows = state.rows(scope, section, showsAttachments, hidden)
+            var isSettled by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) {
+                delay(Motion.entryRevealWindow.toLong())
+                isSettled = true
+            }
+            val placement = if (isSettled) PLACEMENT else null
             LazyColumn(
                 Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = top, bottom = LIST_BOTTOM),
@@ -376,7 +393,7 @@ fun ExplorerScreen(
                             },
                             modifier = Modifier
                                 .zIndex(if (isDragged) 1f else 0f)
-                                .animateItem(fadeInSpec = null, placementSpec = if (isDragged) null else PLACEMENT, fadeOutSpec = FADE_OUT)
+                                .animateItem(fadeInSpec = null, placementSpec = if (isDragged) null else placement, fadeOutSpec = FADE_OUT)
                                 .onSizeChanged { cardStep = it.height.toFloat() },
                         )
                     }
@@ -389,7 +406,7 @@ fun ExplorerScreen(
                     }
                     items(loose, key = { it.entry.path.value }) { row ->
                         EntryRow(
-                            modifier = Modifier.animateItem(fadeInSpec = null, placementSpec = PLACEMENT, fadeOutSpec = FADE_OUT),
+                            modifier = Modifier.animateItem(fadeInSpec = null, placementSpec = placement, fadeOutSpec = FADE_OUT),
                             row = row,
                             entrance = rememberEntrance(state, vaults.size + loose.indexOf(row)),
                             isSelected = false,
@@ -397,7 +414,7 @@ fun ExplorerScreen(
                             isLifted = state.lifted == row.entry.path,
                             showsExtensions = showsExtensions,
                             onTap = { (row.entry as? VaultEntry.Note)?.let(onOpenNote) },
-                            onHold = { anchor, finger -> hold(row.entry, anchor, finger, false) },
+                            onHold = { anchor, finger -> holdRow(row, anchor, finger) },
                         )
                     }
                 } else {
@@ -409,11 +426,12 @@ fun ExplorerScreen(
                     }
                     items(rows, key = { it.entry.path.value }) { row ->
                         val rank = rows.indexOf(row)
-                        Column(Modifier.animateItem(fadeInSpec = null, placementSpec = PLACEMENT, fadeOutSpec = FADE_OUT)) {
-                        if (row.heading.isNotEmpty()) GroupHeading(row.heading, isFirst = rows.firstOrNull { it.heading.isNotEmpty() } === row)
+                        val entrance = rememberEntrance(state, rank)
+                        Column(Modifier.animateItem(fadeInSpec = null, placementSpec = placement, fadeOutSpec = FADE_OUT)) {
+                        if (row.heading.isNotEmpty()) GroupHeading(row.heading, isFirst = rows.firstOrNull { it.heading.isNotEmpty() } === row, entrance = entrance)
                         EntryRow(
                             row = row,
-                            entrance = rememberEntrance(state, rank),
+                            entrance = entrance,
                             isSelected = row.entry is VaultEntry.Folder && row.entry.path == state.selectedFolder(scope),
                             isDimmed = state.moving != null && row.entry !is VaultEntry.Folder,
                             isLifted = state.lifted == row.entry.path,
@@ -421,7 +439,10 @@ fun ExplorerScreen(
                             isHoldable = state.moving == null,
                             onTap = {
                                 when (val entry = row.entry) {
-                                    is VaultEntry.Folder -> if (section == ExplorerSection.FILES) state.toggle(scope, entry, rank) else {
+                                    is VaultEntry.Folder -> if (state.moving == null && row.items == 0 && row.folders == 0) {
+                                        state.select(scope, entry.path)
+                                        create = createRequest(entry.path)
+                                    } else if (section == ExplorerSection.FILES) state.toggle(scope, entry, rank) else {
                                         state.section = ExplorerSection.FILES
                                         state.toggle(scope, entry)
                                     }
@@ -429,7 +450,8 @@ fun ExplorerScreen(
                                     is VaultEntry.Attachment -> Unit
                                 }
                             },
-                            onHold = { anchor, finger -> hold(row.entry, anchor, finger, false) },
+                            onHold = { anchor, finger -> holdRow(row, anchor, finger) },
+                            onIcon = if (row.entry is VaultEntry.Folder && state.moving == null) ({ onOpenVault(row.entry.path) }) else null,
                         )
                         }
                     }
@@ -438,10 +460,10 @@ fun ExplorerScreen(
                             when (section) {
                                 ExplorerSection.SEARCH -> "NOTHING FOUND"
                                 ExplorerSection.RECENT -> "NO NOTES YET"
-                                ExplorerSection.FILES -> "EMPTY VAULT. + MAKES A NOTE."
+                                ExplorerSection.FILES -> "NO CONTENT"
                             },
-                            style = Type.microLabel,
-                            modifier = Modifier.padding(start = 16.dp, top = 24.dp),
+                            style = Type.microLabel.copy(textAlign = TextAlign.Center),
+                            modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
                         )
                     }
                 }
@@ -518,7 +540,7 @@ private fun CloudSettings(cloud: CloudInfo) {
         if (sync != null) {
             ActionRow(
                 "sync",
-                if (sync.isRunning) "Pulling…" else "Pull new files",
+                if (sync.isRunning) "Syncing…" else "Sync files",
                 Palette.navigation,
                 onClick = { if (sync.isRunning) sync.cancel() else sync.start() },
                 detail = if (sync.isRunning) "Cancel" else null,
@@ -542,11 +564,23 @@ private fun FilterBar(chosen: Set<EntryKind>, pop: FilterPop, onToggle: (EntryKi
             val ground by animateColorAsState(if (isOn) tint.copy(alpha = CHIP_WASH) else Palette.card, tween(Motion.state), label = "filter-ground")
             val edge by animateColorAsState(if (isOn) tint.copy(alpha = CHIP_EDGE) else Palette.cardEdge, tween(Motion.state), label = "filter-edge")
             val arrival = remember { Animatable(if (pop.hasPopped) 1f else 0f) }
+            val inner = remember { Animatable(if (pop.hasPopped) 1f else 0f) }
             LaunchedEffect(Unit) {
                 if (arrival.value >= 1f) return@LaunchedEffect
                 delay((Motion.sectionEnterDelay + Motion.sectionEnter + index * Motion.explorerRowStagger).toLong())
-                arrival.animateTo(1f, tween(Motion.state, easing = Motion.backOut))
+                launch { arrival.animateTo(1f, tween(Motion.state, easing = Motion.backOut)) }
+                delay(Motion.press.toLong())
+                inner.animateTo(1f, tween(Motion.state, easing = Motion.backOut))
                 if (index == EntryKind.entries.lastIndex) pop.hasPopped = true
+            }
+            var isFirstChoice by remember { mutableStateOf(true) }
+            LaunchedEffect(isOn) {
+                if (isFirstChoice) {
+                    isFirstChoice = false
+                    return@LaunchedEffect
+                }
+                inner.snapTo(0f)
+                inner.animateTo(1f, tween(Motion.state, easing = Motion.backOut))
             }
             Box(
                 Modifier
@@ -555,7 +589,6 @@ private fun FilterBar(chosen: Set<EntryKind>, pop: FilterPop, onToggle: (EntryKi
                         alpha = share.coerceIn(0f, 1f)
                         scaleX = share
                         scaleY = share
-                        rotationZ = (1f - share) * CHIP_TURN
                     }
                     .pressable(onClick = { onToggle(kind) })
                     .clip(Shapes.capsule)
@@ -564,10 +597,17 @@ private fun FilterBar(chosen: Set<EntryKind>, pop: FilterPop, onToggle: (EntryKi
                     .size(CHIP_SIZE),
                 contentAlignment = Alignment.Center,
             ) {
+                val innerPop = Modifier.graphicsLayer {
+                    val share = inner.value
+                    alpha = share.coerceIn(0f, 1f)
+                    scaleX = share
+                    scaleY = share
+                    rotationZ = (1f - share) * CHIP_TURN
+                }
                 if (kind == EntryKind.TEXT) {
-                    BasicText(".MD", style = Type.microLabel.copy(color = tint, letterSpacing = Type.microLabel.letterSpacing * TIGHT_SPACING))
+                    BasicText(".MD", innerPop, style = Type.microLabel.copy(color = tint, letterSpacing = Type.microLabel.letterSpacing * TIGHT_SPACING))
                 } else {
-                    Glyph(kind.glyph, tint, size = 18.dp)
+                    Glyph(kind.glyph, tint, innerPop, size = 18.dp)
                 }
             }
         }
@@ -582,10 +622,16 @@ private fun kindTint(kind: EntryKind): Color = when (kind) {
 }
 
 @Composable
-private fun GroupHeading(label: String, isFirst: Boolean, modifier: Modifier = Modifier) {
+private fun GroupHeading(label: String, isFirst: Boolean, entrance: Entrance, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = if (isFirst) 4.dp else 14.dp, bottom = 6.dp)) {
         if (!isFirst) Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.divider))
-        BasicText(label.uppercase(), style = Type.microLabel.copy(color = Palette.textFaint), modifier = Modifier.padding(top = if (isFirst) 0.dp else 14.dp))
+        SymbolText(
+            label.uppercase(),
+            Type.microLabel.copy(color = Palette.textFaint),
+            Modifier.padding(top = if (isFirst) 0.dp else 14.dp),
+            typesIn = entrance.isEntering,
+            delayMilliseconds = entrance.delay,
+        )
     }
 }
 
@@ -636,9 +682,14 @@ private fun EntryRow(
     onTap: () -> Unit,
     onHold: (Rect, Offset) -> Unit,
     isHoldable: Boolean = true,
+    onIcon: (() -> Unit)? = null,
 ) {
     val charge = rememberLiftCharge()
+    val density = LocalDensity.current
     var bounds by remember { mutableStateOf(Rect.Zero) }
+    var iconBounds by remember { mutableStateOf(Rect.Zero) }
+    var downX by remember { mutableStateOf(Float.NaN) }
+    val reach = with(density) { ICON_REACH.toPx() }
     Row(
         modifier
             .fillMaxWidth()
@@ -646,23 +697,34 @@ private fun EntryRow(
             .graphicsLayer {
                 alpha = if (isLifted) 0f else entrance.arrival.value * (if (isDimmed) DIMMED_ALPHA else 1f) * (if (row.isHidden) HIDDEN_ALPHA else 1f)
             }
-            .liftOnHold(charge, isEnabled = isHoldable, onTap = onTap, onLift = { finger -> onHold(bounds, bounds.topLeft + finger) })
+            .pointerInput(Unit) {
+                awaitEachGesture { downX = bounds.left + awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).position.x }
+            }
+            .liftOnHold(
+                charge,
+                isEnabled = isHoldable,
+                onTap = {
+                    val isOnIcon = onIcon != null && downX in (iconBounds.left - reach)..(iconBounds.right + reach)
+                    if (isOnIcon) onIcon?.invoke() else onTap()
+                },
+                onLift = { finger -> onHold(bounds, bounds.topLeft + finger) },
+            )
             .clip(Shapes.row)
             .background(if (isSelected) Palette.selectedWash else Color.Transparent)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (row.guide.isNotEmpty()) BasicText(row.guide, style = Type.guide, maxLines = 1, softWrap = false)
-        EntryFace(row.entry, row.caption, showsExtensions, entrance, Modifier.weight(1f), counts = if (row.entry is VaultEntry.Folder) row.items to row.folders else null)
+        EntryFace(row.entry, row.caption, showsExtensions, entrance, Modifier.weight(1f), counts = if (row.entry is VaultEntry.Folder) row.items to row.folders else null, onIconPlaced = if (onIcon == null) null else ({ iconBounds = it }))
         if (row.isHidden) Glyph("eye_off", Palette.textFaint, Modifier.padding(start = 8.dp), size = 16.dp)
     }
 }
 
 @Composable
-private fun EntryFace(entry: VaultEntry, caption: String, showsExtensions: Boolean, entrance: Entrance?, modifier: Modifier = Modifier, counts: Pair<Int, Int>? = null) {
+private fun EntryFace(entry: VaultEntry, caption: String, showsExtensions: Boolean, entrance: Entrance?, modifier: Modifier = Modifier, counts: Pair<Int, Int>? = null, captionLines: Int = 1, onIconPlaced: ((Rect) -> Unit)? = null) {
     val accent = LocalAccent.current
     val (glyph, tint) = when (entry) {
-        is VaultEntry.Folder -> (entry.record?.icon?.takeIf { it != IMAGE_ICON } ?: "folder") to (entry.record?.color?.let { Color(Tokens.parseColor(it)) } ?: accent)
+        is VaultEntry.Folder -> (entry.record?.icon?.takeIf { it in VAULT_ICONS && it != "vault" } ?: "folder") to (entry.record?.color?.let { Color(Tokens.parseColor(it)) } ?: accent)
         is VaultEntry.Note -> (if (entry.kind == NoteKind.TEXT) "note" else "pen") to (if (entry.kind == NoteKind.TEXT) Palette.textBody else Palette.markerTint)
         is VaultEntry.Attachment -> "paper" to Palette.textFaint
     }
@@ -672,7 +734,7 @@ private fun EntryFace(entry: VaultEntry, caption: String, showsExtensions: Boole
                 Glyph(
                     glyph,
                     tint,
-                    Modifier.graphicsLayer {
+                    (if (onIconPlaced == null) Modifier else Modifier.onGloballyPositioned { onIconPlaced(it.boundsInRoot()) }).graphicsLayer {
                         val share = entrance?.let { iconShare(it.arrival.value) } ?: 1f
                         alpha = share
                         translationX = -(1f - share) * ICON_SLIDE.toPx()
@@ -688,11 +750,17 @@ private fun EntryFace(entry: VaultEntry, caption: String, showsExtensions: Boole
                         delayMilliseconds = entrance?.delay ?: 0,
                         tempo = RevealTempo.navigate,
                     )
-                    if (caption.isNotEmpty()) BasicText(caption.uppercase(), style = Type.microLabel.copy(color = Palette.textFaint), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (caption.isNotEmpty()) BasicText(caption.uppercase(), style = Type.microLabel.copy(color = Palette.textFaint), maxLines = captionLines, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
-        if (showsExtensions && entry is VaultEntry.Note) BasicText("." + entry.kind.extension.uppercase(), Modifier.padding(start = 10.dp).bannerCut(), style = Type.microLabel)
+        if (showsExtensions && entry is VaultEntry.Note) SymbolText(
+            "." + entry.kind.extension.uppercase(),
+            Type.microLabel,
+            Modifier.padding(start = 10.dp).bannerCut(),
+            typesIn = entrance?.isEntering == true,
+            delayMilliseconds = (entrance?.delay ?: 0) + Motion.press,
+        )
         if (counts != null && (counts.first > 0 || counts.second > 0)) {
             Row(Modifier.padding(start = 10.dp).bannerCut(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (counts.first > 0) {
@@ -772,7 +840,18 @@ private fun menuFor(
     val face: @Composable () -> Unit = if (held.isCard && entry is VaultEntry.Folder) {
         { VaultFace(entry, node?.let(::countNotes) ?: 0, node?.let(::countFolders) ?: 0, Entrance(false, 0, Animatable(1f)), image = rememberVaultImage(state.vault.root, entry)) }
     } else {
-        { EntryFace(entry, "", showsExtensions, null, Modifier.padding(horizontal = 18.dp)) }
+        {
+            val dates = if (entry is VaultEntry.Note) rememberNoteDates(state.vault, entry.path) else null
+            EntryFace(
+                entry,
+                dates?.let { "Created ${it.created}\nEdited ${it.edited}" } ?: held.caption,
+                showsExtensions,
+                null,
+                Modifier.padding(horizontal = 18.dp),
+                counts = held.counts,
+                captionLines = 2,
+            )
+        }
     }
     return HoldMenuRequest(held.anchor, held.finger, rows, face = face, isCard = held.isCard, onLanded = { if (state.lifted == entry.path) state.lifted = null })
 }
@@ -788,6 +867,7 @@ private const val ENTRANCE_RANK_LIMIT = 16
 private const val HIDDEN_ALPHA = 0.5f
 private const val TIGHT_SPACING = 0.5f
 private const val ICON_AFTER = 0.35f
+private val ICON_REACH = 14.dp
 private const val CHIP_WASH = 0.16f
 private const val CHIP_EDGE = 0.55f
 private const val CARD_GLOW = 0.22f

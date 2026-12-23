@@ -723,3 +723,47 @@ Base64 pictures stay in the Markdown file so Obsidian reads them, but the Androi
 ## 20-12-26: the Galaxy graph view
 
 Modelled on the behaviour documented for Arc's Customer galaxy block (drift, spring spiral into clusters, sized stars, camera flights between clusters, its keyboard map and accessibility notes). Arc's source is a paid Pro download and is React, so nothing was copied: the layout and motion are written here in Kotlin. Clusters sit on a golden-angle spiral, heaviest at the centre, pushed outward until they do not overlap; members sit on a Vogel spiral with a logarithmic arm twist, longest notes nearest the core. Inner stars orbit faster than outer ones so the clusters read as turning galaxies. Star size is note length on a log scale, chosen by the user over link count.
+
+## Android round 10
+
+- **Images live in the note.** `![label|alignment|width](data:image/...;base64,...)` keeps a picture inside the `.md`, so there is no attachment file in the tree, Obsidian still renders it, and the alignment and width travel with the text. Pictures are re-encoded to a 1600 px longest edge at quality 84 so a note stays a reasonable size.
+- **The editor never shows the base64.** The visual transformation collapses each token to one placeholder character with an offset mapping, and lines holding only pictures get a line height equal to the row's height, so pictures are drawn over real lines and the caret moves past a picture as one step. An edit that touches a token removes the whole token (`MarkdownImages.protect`), so a picture is never left half-deleted.
+- **A row is a line.** Pictures sharing one line form one row; alignment is set for the row, and the widths scale down together when the row is wider than the page.
+- **Bionic Reading** is offered because it was asked for, not because it helps: studies found no reading-speed benefit (Acta Psychologica 2024). It bolds half of each word and mutes the rest, and skips code.
+- **Nested folder views** push a folder route; a note opened from one returns to it (`from` on the note route).
+- **The hold menu always sits under the lifted card.** Following the finger's y put it over the preview on lower rows; under the card it never covers what was held.
+
+
+## Renamed to DIAMOND
+
+- Every name a person sees is DIAMOND: the Android label, the iPad display name and Xcode project, the Windows and Linux product name, window title, executable, installers and release titles, and the README that sync writes into a new repository.
+- The app identifiers stay `com.vaditim.notes` on every platform, so installed copies update in place and keep their data and stored token.
+- The Android shared vault defaults to `Documents/DIAMOND`; an existing `Documents/VADOS Notes` is moved there on launch.
+- The iPad app keeps its Application Support folder `VadosNotes`, because renaming it would leave existing notebooks behind until the iPad migrates to the vault.
+- The GitHub repository and the local checkout keep the name VADOS-NOTES: renaming them breaks clone paths and release links outside this repository.
+
+
+## Round 11 (Android)
+
+- **The second nav pops per item.** Each button carries its own enter and exit scale (`LocalButtonPop`), so on a swap every item shrinks to its own centre instead of the pill's. The content lambda is chosen per key when composing, because a stored lambda that read live state rendered the new strip in the outgoing slot.
+- **Render is a trailing circle** (`ChromePage.trail`) beside the bar, not a bar button: it is a mode switch, not a tool.
+- **Text faces and the Style toggle are removed.** One face (sans) and styling always on; fewer settings that change nothing worth choosing.
+- **Picture export is removed.** Pictures live inside the note; sharing the note shares them.
+- **Pictures move by line.** A hold lifts the picture; the drop maps its centre to a source line and `MarkdownImages.move` puts the token on its own line above or below it. The picture layer sits beside the text field, not inside its decoration, so a hold on a picture never reaches the field's own long press.
+- **The second nav is a circle first.** Enter: the circle pops (backOut), the width extends from the circle to the content's width, then the items pop. Leave runs the other way and faster: items pop out, the width retracts, the circle scales down (backIn). The width is a layout that measures the content at full size and reports a width between its height and its full width, so the content never reflows.
+- **Only the `.md` note rises in.** Opening a text note fades, rises a fortieth of the screen and scales from 0.97; explorer sections and other screens fade in place, so tab switches never drift.
+- **List items are their own paragraphs.** Each item gets a `ParagraphStyle` with a hanging `TextIndent` the width of its monospaced prefix (0.6 em a column, a tab four columns). The newline beside an item is shown as a zero-width space, because Compose renders a bare newline next to a styled paragraph as an empty line; the paragraph boundary makes the break instead. The editor drops font padding and keeps full line height, so paragraphs and plain lines share one rhythm.
+- **Indent is four spaces.** Outdent removes one tab or up to four spaces; Enter on an empty indented item outdents instead of clearing, like most outliners.
+- **The folder icon is a tap zone.** The row records where the finger came down and the hold gesture's tap opens the folder when that point is within 14 dp of the icon, so the icon and the row share one gesture and holding still lifts.
+
+## Round 12 (Android)
+
+- **Bullets and numerals are drawn, not written.** The file keeps `-` and `1.`, so Obsidian and other readers see an ordinary list. `ListOutline` works out the level; the marker's own text is transparent and `ListMarkers` paints the shape or numeral over it.
+- **A line beneath an item belongs to it** until a blank line or a new block, and takes the item's hanging indent.
+- **Space after an empty marker indents.** It works only while the item is empty, so an ordinary space in text never moves a line. Numbers are rewritten when an item changes level.
+- **Double tap goes through the field's selection action.** The field's own double tap was lost when the first tap gave it focus. The screen spots the second tap and asks the field to select the word, so handles and toolbar are the field's own.
+- **The screen alone scrolls to the caret.** The platform's scroll-to-field is switched off in the note (`StillView`), because it scrolled for the whole field and fought the caret scroll, which accounts for keyboard and bar.
+- **The place in a note is saved state.** Route, scroll and caret are saveable, and the scroll is held briefly on resume while the keyboard returns. The content key of the route animation is the class name: a class object does not hash the same in a new process, so saved state was lost.
+- **Sync compares content, not presence.** The ledger keeps the blob hash last pulled. A file that still has that hash is updated when the repository moves on. A file with another hash is updated only when that exact content exists in the repository, meaning it is an older synced version; otherwise it was edited here and stays.
+- **The refresh is quiet.** Every five minutes while the app is in front, only after a first manual sync and only when the open folder is the repository's folder. It shows no running badge and no errors, only real changes. A note with unsaved edits is not reloaded.
+- **Created dates live in `.vados/created.json`,** because Android's file system offers no creation date to apps. Notes older than the record show the earliest date known on the device. Canvas notes take the date from their page id.

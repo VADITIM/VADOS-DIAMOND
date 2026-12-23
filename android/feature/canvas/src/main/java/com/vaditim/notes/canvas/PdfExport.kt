@@ -17,7 +17,8 @@ import com.vaditim.notes.vault.Page
 import kotlin.math.roundToInt
 
 object PdfExport {
-    fun save(context: Context, name: String, page: Page, style: PaperStyle, measurer: TextMeasurer): String {
+    fun save(context: Context, name: String, page: Page, style: PaperStyle, measurer: TextMeasurer, imports: ImportPages? = null): String {
+        imports?.loadAll(page)
         val extent = page.header.extent
         val pageWidth = extent.columns * PaperStyle.cellWidth
         val pageHeight = extent.rows * PaperStyle.cellHeight
@@ -29,7 +30,7 @@ object PdfExport {
             val paths = HashMap<String, Path>()
             CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(sheet.canvas), points) {
                 scale(POINTS_PER_UNIT, POINTS_PER_UNIT, pivot = androidx.compose.ui.geometry.Offset.Zero) {
-                    drawPage(page, style, measurer, showGuides = false, pathCache = paths)
+                    drawPage(page, style, measurer, showGuides = false, pathCache = paths, imports = imports)
                 }
             }
             document.finishPage(sheet)
@@ -54,5 +55,5 @@ object PdfExport {
 
     private const val POINTS_PER_UNIT = 72f / 25.4f
     private const val PDF_TYPE = "application/pdf"
-    private const val FOLDER = "VADOS Notes"
+    private const val FOLDER = "DIAMOND"
 }

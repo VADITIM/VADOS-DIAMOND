@@ -41,5 +41,5 @@ Deliberate shortcuts, each with its ceiling and upgrade path.
 - **Android: the access token is shown in plain text in settings** and stored in the app's private preferences, not the Keystore.
 - **Android: pull to sync only pulls.** Nothing is pushed to GitHub yet; edits made on the phone stay on the phone until phase 10.
 - **Android: text notes lost their format buttons** with the nav pill; bold, headings and lists are typed as Markdown.
-- **Android: the PDF export draws ink and text only** on one page per note and has no share sheet; it was checked on the emulator, where `Download/VADOS Notes/Sketch.pdf` was written.
+- **Android: the PDF export draws ink and text only** on one page per note and has no share sheet; it was checked on the emulator, where `Download/DIAMOND/Sketch.pdf` was written.
 - **Android: the banner cut for text notes follows the visible lines** and is recomputed as the note scrolls; very long notes were not measured for frame time.

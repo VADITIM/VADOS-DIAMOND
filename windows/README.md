@@ -1,4 +1,4 @@
-# VAD/OS Notes — Windows and Linux
+# DIAMOND — Windows and Linux
 
 Tauri 2 app. It mirrors the iPad app screen for screen and behaviour for behaviour, built from the same `shared/tokens.json` and the same ASCII art (`ios/VadosNotes/Resources/background.txt`).
 
@@ -6,8 +6,8 @@ Tauri 2 app. It mirrors the iPad app screen for screen and behaviour for behavio
 
 Every push to `master` is built and published as the latest release: **https://github.com/VADITIM/VADOS-NOTES/releases/latest**
 
-- `VadosNotes-portable.exe`: runs without installing.
-- `VADOS Notes_*_x64-setup.exe`: installer. An `.msi` sits beside it.
+- `DIAMOND-portable.exe`: runs without installing.
+- `DIAMOND_*_x64-setup.exe`: installer. An `.msi` sits beside it.
 - `*.AppImage` and `*.deb`: Linux.
 
 Windows SmartScreen warns about an unsigned app the first time: **More info → Run anyway**.

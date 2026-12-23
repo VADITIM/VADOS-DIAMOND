@@ -1,13 +1,10 @@
 package com.vaditim.notes.markdown
 
-import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
-import android.os.Environment
-import android.provider.MediaStore
 import android.util.Base64
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
@@ -37,27 +34,13 @@ object Pictures {
     const val DEFAULT_WIDTH = 240
     const val MINIMUM_WIDTH = 48
     private const val DEFAULT_ASPECT = 4f / 3f
-    private const val LONGEST_EDGE = 1280
+    private const val LONGEST_EDGE = 1600
     private const val DISPLAY_EDGE = 1080
-    private const val QUALITY = 82
+    private const val QUALITY = 84
     private const val CACHE_BYTES = 48 * 1024 * 1024
 
     private val decoded = object : LruCache<String, ImageBitmap>(CACHE_BYTES) {
         override fun sizeOf(key: String, value: ImageBitmap): Int = value.width * value.height * 4
-    }
-
-    fun collapses(images: List<InlineImage>, lines: List<PictureLine>, fontScale: Float): List<Collapse> {
-        if (images.isEmpty()) return emptyList()
-        val rows = lines.associateBy { it.row.images.first().start }
-        val inRows = lines.flatMap { line -> line.row.images.map { it.start } }.toSet()
-        return images.mapNotNull { image ->
-            val line = rows[image.start]
-            when {
-                line != null -> Collapse(line.row.lineStart, line.row.lineEnd, (line.height + GAP * 2) / fontScale)
-                image.start in inRows -> null
-                else -> Collapse(image.start, image.end, null)
-            }
-        }
     }
 
     fun lines(text: String, images: List<InlineImage>, sizing: PictureSizing): List<PictureLine> {
@@ -86,6 +69,14 @@ object Pictures {
             }
         }
         return original - shift
+    }
+
+    fun expanded(images: List<InlineImage>, collapsed: Int): Int {
+        var shift = 0
+        for (image in images) {
+            if (collapsed > image.start - shift) shift += image.end - image.start - 1 else break
+        }
+        return collapsed + shift
     }
 
     fun cached(key: String): ImageBitmap? = decoded.get(key)
@@ -147,45 +138,5 @@ object Pictures {
         val after = if (at < text.length && text[at] == '\n') "" else "\n"
         val inserted = text.substring(0, at) + piece + after + text.substring(at)
         return TextFieldValue(inserted, TextRange(at + piece.length + after.length))
-    }
-
-    fun move(text: String, image: InlineImage, target: Int): String? {
-        val token = text.substring(image.start, image.end)
-        val rows = MarkdownImages.rows(text)
-        val own = rows.firstOrNull { row -> row.images.any { it.start == image.start } }
-        val removal = when {
-            own != null && own.images.size == 1 -> own.lineStart until (if (own.lineEnd < text.length) own.lineEnd + 1 else own.lineEnd)
-            image.start > 0 && text[image.start - 1] == ' ' -> (image.start - 1) until image.end
-            else -> image.start until image.end
-        }
-        val lineStart = text.lastIndexOf('\n', (target - 1).coerceAtLeast(-1)).let { if (target == 0 || it < 0) 0 else it + 1 }.coerceIn(0, text.length)
-        val targetRow = rows.firstOrNull { lineStart in it.lineStart..it.lineEnd }
-        if (targetRow != null && targetRow === own) return null
-        val (at, piece) = if (targetRow != null) targetRow.lineEnd to " $token" else lineStart to "$token\n"
-        if (at in removal) return null
-        return if (at > removal.last) {
-            val inserted = text.substring(0, at) + piece + text.substring(at)
-            inserted.removeRange(removal.first, removal.last + 1)
-        } else {
-            val removed = text.removeRange(removal.first, removal.last + 1)
-            removed.substring(0, at) + piece + removed.substring(at)
-        }
-    }
-
-    fun export(context: Context, data: String, mime: String, name: String): Boolean = try {
-        val bytes = Base64.decode(data, Base64.DEFAULT)
-        val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, name + "." + mime.replace("jpeg", "jpg"))
-            put(MediaStore.Images.Media.MIME_TYPE, "image/$mime")
-            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Diamond")
-        }
-        val resolver = context.contentResolver
-        val target = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-        if (target == null) false else {
-            resolver.openOutputStream(target)?.use { it.write(bytes) }
-            true
-        }
-    } catch (exception: Exception) {
-        false
     }
 }

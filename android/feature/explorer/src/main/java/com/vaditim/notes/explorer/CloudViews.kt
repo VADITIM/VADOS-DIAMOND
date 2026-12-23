@@ -191,19 +191,30 @@ internal fun IconPicker(folder: VaultEntry.Folder?, image: ImageBitmap?, onUploa
     val tint = vaultTint(folder)
     val current = vaultGlyph(folder)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        BasicText(("Style of " + folder.name).uppercase(), style = Type.microLabel.copy(color = LocalAccent.current))
+        BasicText(("Style for " + folder.name).uppercase(), style = Type.microLabel.copy(color = LocalAccent.current))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val chosen = folder.record?.color
-            Box(
-                Modifier.pressable(onClick = { onColor(null) }).size(SWATCH).clip(Shapes.capsule).background(LocalAccent.current)
-                    .border(2.dp, if (chosen == null) Palette.textBright else Color.Transparent, Shapes.capsule),
-            )
-            FOLDER_COLORS.forEach { hex ->
+            STYLE_COLORS.forEach { hex ->
+                val swatch = Color(Tokens.parseColor(hex))
+                val isChosen = folder.record?.color.equals(hex, ignoreCase = true)
                 Box(
-                    Modifier.pressable(onClick = { onColor(hex) }).size(SWATCH).clip(Shapes.capsule).background(Color(Tokens.parseColor(hex)))
-                        .border(2.dp, if (chosen.equals(hex, ignoreCase = true)) Palette.textBright else Color.Transparent, Shapes.capsule),
-                )
+                    Modifier
+                        .pressable(onClick = { onColor(hex) })
+                        .size(ICON_TILE)
+                        .clip(Shapes.field)
+                        .background(Palette.sunken)
+                        .border(1.dp, if (isChosen) swatch else Color.Transparent, Shapes.field),
+                    contentAlignment = Alignment.Center,
+                ) { Box(Modifier.size(22.dp).clip(Shapes.capsule).background(swatch)) }
             }
+            Box(
+                Modifier
+                    .pressable(onClick = { onColor(null) })
+                    .size(ICON_TILE)
+                    .clip(Shapes.field)
+                    .background(Palette.sunken)
+                    .border(1.dp, if (folder.record?.color == null) Palette.textBody else Color.Transparent, Shapes.field),
+                contentAlignment = Alignment.Center,
+            ) { Glyph("close", Palette.textBody, size = 18.dp) }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val isImage = folder.record?.icon == IMAGE_ICON
@@ -288,8 +299,7 @@ private fun ago(at: Long): String {
     }
 }
 
-private val SWATCH = 34.dp
-private val FOLDER_COLORS = listOf("#FFDD1B", "#FF8A3D", "#FF5A5F", "#F06CC8", "#A47CFF", "#5B8CFF", "#3EC6E0", "#3DDC97", "#9BD94A", "#B8B8B8")
+internal val STYLE_COLORS = listOf("#FF6B6B", "#F6AD55", "#FFDD1B", "#68D391", "#4FD1C5", "#63B3ED", "#B98CFF", "#F687B3")
 
 internal val VAULT_ICONS = listOf(
     "vault", "folder", "star", "heart", "bolt", "flag", "bookmark", "pin", "bulb", "code", "music", "home",

@@ -5,6 +5,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -45,7 +48,7 @@ object PageRenderer {
         return path
     }
 
-    fun DrawScope.drawPage(page: Page, style: PaperStyle, measurer: TextMeasurer, showGuides: Boolean, pathCache: MutableMap<String, Path>) {
+    fun DrawScope.drawPage(page: Page, style: PaperStyle, measurer: TextMeasurer, showGuides: Boolean, pathCache: MutableMap<String, Path>, imports: ImportPages? = null) {
         val extent = page.header.extent
         val width = extent.columns * PaperStyle.cellWidth
         val height = extent.rows * PaperStyle.cellHeight
@@ -62,6 +65,7 @@ object PageRenderer {
                 drawLine(style.cellBoundary, Offset(0f, y), Offset(width, y), strokeWidth = CELL_LINE)
             }
             val live = page.liveElements
+            if (imports != null) live.filter { it.type == ElementType.IMPORT_PAGE }.forEach { drawImport(it, imports, style) }
             val markers = live.filter { it.layer == Layer.MARKER }
             if (markers.isNotEmpty()) {
                 drawIntoCanvas { canvas -> canvas.saveLayer(Rect(0f, 0f, width, height), Paint().apply { alpha = InkTools.opacity(Tool.MARKER) }) }
@@ -78,6 +82,17 @@ object PageRenderer {
         val color = InkTools.displayed(colorHex, style.isDark)
         drawPath(strokePath(points), color, alpha = InkTools.opacity(tool), style = Stroke(InkTools.width(tool).toFloat(), cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
+
+    private fun DrawScope.drawImport(element: Element, imports: ImportPages, style: PaperStyle) {
+        val image = imports.bitmap(element) ?: return
+        val placement = element.placement ?: return
+        val origin = Offset(placement.x.toFloat(), placement.y.toFloat())
+        val factor = (placement.scale / ImportPages.PIXELS_PER_MILLIMETRE).toFloat()
+        val filter = if (element.inverted == true) ColorFilter.colorMatrix(INVERSION) else null
+        scale(factor, factor, pivot = origin) { drawImage(image, topLeft = origin, colorFilter = filter) }
+    }
+
+    private val INVERSION = ColorMatrix(floatArrayOf(-1f, 0f, 0f, 0f, 255f, 0f, -1f, 0f, 0f, 255f, 0f, 0f, -1f, 0f, 255f, 0f, 0f, 0f, 1f, 0f))
 
     private fun DrawScope.drawStroke(element: Element, style: PaperStyle, pathCache: MutableMap<String, Path>, opacity: Float) {
         val points = element.points ?: return

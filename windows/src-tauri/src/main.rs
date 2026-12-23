@@ -8,7 +8,7 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
 
 const TOKENS: &str = include_str!("../../../shared/tokens.json");
-const BACKGROUND_ART: &str = include_str!("../../../ios/VadosNotes/Resources/background.txt");
+const BACKGROUND_ART: &str = include_str!("../../../ios/Diamond/Resources/background.txt");
 const STORE_DIRECTORY: &str = "notes";
 const NOTEBOOKS_DIRECTORY: &str = "notebooks";
 const GROUPS_DIRECTORY: &str = "groups";

@@ -5,6 +5,8 @@ import java.io.IOException
 import java.time.Instant
 
 class Vault(val root: File, val device: String, private val clock: () -> Instant = Timestamp::now) {
+    private val createdRecord = CreatedRecord(File(File(root, APP_DIRECTORY), CREATED_RECORD), ::writeAtomically)
+
     init {
         root.mkdirs()
     }
@@ -52,7 +54,7 @@ class Vault(val root: File, val device: String, private val clock: () -> Instant
 
     fun createTextNote(parent: VaultPath, name: String, content: String = ""): VaultPath {
         val path = parent.child(available(parent, FileNames.cleaned(name).ifEmpty { UNTITLED_NOTE }, "." + NoteKind.TEXT.extension))
-        writeAtomically(file(path), content)
+        writeText(path, content)
         return path
     }
 
@@ -80,9 +82,11 @@ class Vault(val root: File, val device: String, private val clock: () -> Instant
                 move(passing, source)
                 throw exception
             }
+            carryCreated(path, target)
             return target
         }
         move(source, file(target))
+        carryCreated(path, target)
         return target
     }
 
@@ -94,6 +98,7 @@ class Vault(val root: File, val device: String, private val clock: () -> Instant
         val stem = if (extension.isEmpty()) path.fileName else path.fileName.dropLast(extension.length)
         val target = destination.child(available(destination, stem, extension))
         move(file(path), file(target))
+        carryCreated(path, target)
         return target
     }
 
@@ -160,12 +165,39 @@ class Vault(val root: File, val device: String, private val clock: () -> Instant
         val target = parent.child(available(parent, stem, extension))
         move(receipt.trashed, file(target))
         tidyTrash(receipt)
+        if (!file(receipt.original).exists()) carryCreated(receipt.original, target)
         return target
     }
 
     fun readText(path: VaultPath): String = file(path).readText()
 
-    fun writeText(path: VaultPath, content: String) = writeAtomically(file(path), content)
+    fun writeText(path: VaultPath, content: String) {
+        rememberCreated(path)
+        writeAtomically(file(path), content)
+    }
+
+    fun created(path: VaultPath): Instant? {
+        val file = file(path)
+        if (!file.exists()) return null
+        createdRecord.of(path)?.let { return it }
+        val fromPage = if (NoteKind.ofFileName(path.fileName) == NoteKind.CANVAS) runCatching { Identifier.creationDate(readPage(path).id) }.getOrNull() else null
+        return fromPage ?: Instant.ofEpochMilli(file.lastModified())
+    }
+
+    fun modified(path: VaultPath): Instant? = file(path).takeIf { it.exists() }?.let { Instant.ofEpochMilli(it.lastModified()) }
+
+    fun rememberCreated(path: VaultPath) {
+        if (NoteKind.ofFileName(path.fileName) != NoteKind.TEXT) return
+        val file = file(path)
+        runCatching {
+            if (!file.exists()) createdRecord.set(path, clock())
+            else if (createdRecord.of(path) == null) createdRecord.set(path, Instant.ofEpochMilli(file.lastModified()))
+        }
+    }
+
+    private fun carryCreated(from: VaultPath, to: VaultPath) {
+        if (from != to) runCatching { createdRecord.carry(from, to) }
+    }
 
     fun readPage(path: VaultPath): Page = PageCodec.decodePage(file(path).readText())
 
@@ -246,6 +278,7 @@ class Vault(val root: File, val device: String, private val clock: () -> Instant
 
     companion object {
         const val APP_DIRECTORY = ".vados"
+        const val CREATED_RECORD = "created.json"
         const val TRASH_DIRECTORY = "trash"
         const val TRASH_RECEIPT = ".receipt"
         const val RENAMING_SUFFIX = ".renaming"

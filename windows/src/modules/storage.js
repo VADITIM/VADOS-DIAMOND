@@ -159,5 +159,5 @@ export async function backgroundArt() {
     if (tauri()) {
         return tauri().core.invoke("background_art")
     }
-    return (await fetch(new URL("../../../ios/VadosNotes/Resources/background.txt", import.meta.url))).text()
+    return (await fetch(new URL("../../../ios/Diamond/Resources/background.txt", import.meta.url))).text()
 }

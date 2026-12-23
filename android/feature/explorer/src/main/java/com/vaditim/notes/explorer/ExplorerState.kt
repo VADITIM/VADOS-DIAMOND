@@ -53,7 +53,7 @@ data class ExplorerRow(
     val folders: Int = 0,
 )
 
-data class HeldRow(val entry: VaultEntry, val anchor: Rect, val finger: Offset, val isCard: Boolean = false)
+data class HeldRow(val entry: VaultEntry, val anchor: Rect, val finger: Offset, val isCard: Boolean = false, val caption: String = "", val counts: Pair<Int, Int>? = null)
 
 @Stable
 class ExplorerState(val vault: Vault, private val coroutines: CoroutineScope) {

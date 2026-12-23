@@ -1,20 +1,26 @@
 package com.vaditim.notes.vault
 
+import java.security.MessageDigest
+
 class SyncLedger(private val known: MutableMap<String, String> = HashMap()) {
-    enum class Decision { PULL, KEEP, LEFT_DELETED }
+    enum class Decision { PULL, UPDATE, KEEP, DIFFERS, LEFT_DELETED }
 
     private val seen = HashSet<String>()
 
-    fun decide(path: String, sha: String, isPresent: Boolean): Decision {
+    fun decide(path: String, sha: String, local: String?): Decision {
         seen += path
         val recorded = known[path]
         return when {
-            isPresent -> {
+            local == null -> if (recorded == sha) Decision.LEFT_DELETED else Decision.PULL
+            local == sha -> {
                 known[path] = sha
                 Decision.KEEP
             }
-            recorded == null || recorded != sha -> Decision.PULL
-            else -> Decision.LEFT_DELETED
+            local == recorded -> Decision.UPDATE
+            else -> {
+                known[path] = sha
+                Decision.DIFFERS
+            }
         }
     }
 
@@ -34,6 +40,12 @@ class SyncLedger(private val known: MutableMap<String, String> = HashMap()) {
                 known[line.substring(space + 1)] = line.substring(0, space)
             }
             return SyncLedger(known)
+        }
+
+        fun blobSha(content: ByteArray): String {
+            val digest = MessageDigest.getInstance("SHA-1")
+            digest.update("blob ${content.size}\u0000".toByteArray())
+            return digest.digest(content).joinToString("") { "%02x".format(it) }
         }
     }
 }

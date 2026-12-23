@@ -782,6 +782,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "diamond"
+version = "2.0.0"
+dependencies = [
+ "fontdb",
+ "keyring",
+ "serde",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+]
+
+[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4402,18 +4414,6 @@ dependencies = [
  "js-sys",
  "serde_core",
  "wasm-bindgen",
-]
-
-[[package]]
-name = "vados-notes"
-version = "0.1.0"
-dependencies = [
- "fontdb",
- "keyring",
- "serde",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
 ]
 
 [[package]]

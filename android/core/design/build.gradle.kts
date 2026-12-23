@@ -3,7 +3,7 @@ plugins {
 }
 
 val bannerArt = tasks.register<Copy>("copyBannerArt") {
-    from(rootProject.file("../ios/VadosNotes/Resources/background.txt"))
+    from(rootProject.file("../ios/Diamond/Resources/background.txt"))
     into(layout.buildDirectory.dir("generated/banner"))
 }
 

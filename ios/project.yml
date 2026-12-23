@@ -1,4 +1,4 @@
-name: VadosNotes
+name: DIAMOND
 options:
   bundleIdPrefix: com.vaditim
   deploymentTarget:
@@ -10,22 +10,22 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "2.0.7"
+    MARKETING_VERSION: "2.0.8"
     CURRENT_PROJECT_VERSION: "1"
 targets:
-  VadosNotes:
+  DIAMOND:
     type: application
     platform: iOS
     sources:
-      - path: VadosNotes
+      - path: Diamond
       - path: ../shared/tokens.json
         buildPhase: resources
     dependencies:
       - package: NotesCore
     info:
-      path: VadosNotes/Info.plist
+      path: Diamond/Info.plist
       properties:
-        CFBundleDisplayName: Notes
+        CFBundleDisplayName: DIAMOND
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UIAppFonts:

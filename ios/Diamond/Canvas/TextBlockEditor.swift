@@ -40,7 +40,7 @@ final class MarkdownStyleValue: NSObject {
 }
 
 extension NSAttributedString.Key {
-    static let markdownStyle = NSAttributedString.Key("VadosNotesMarkdownStyle")
+    static let markdownStyle = NSAttributedString.Key("DiamondMarkdownStyle")
 }
 
 struct TextBlockEditor: UIViewRepresentable {

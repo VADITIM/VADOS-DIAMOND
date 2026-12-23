@@ -107,6 +107,28 @@ object MarkdownImages {
         return rows
     }
 
+    fun move(text: String, image: InlineImage, target: Int, isBelow: Boolean, images: List<InlineImage> = find(text)): String {
+        val row = rows(text, images).firstOrNull { image in it.images }
+        val isAlone = row != null && row.images.size == 1
+        val targetStart = text.lastIndexOf('\n', (target - 1).coerceAtLeast(0)).let { if (target <= 0 || it < 0) 0 else it + 1 }
+        val targetEnd = text.indexOf('\n', target.coerceIn(0, text.length)).let { if (it < 0) text.length else it }
+        val ownStart = row?.lineStart ?: text.lastIndexOf('\n', image.start - 1).let { if (it < 0) 0 else it + 1 }
+        if (targetStart == ownStart) return text
+        val token = text.substring(image.start, image.end)
+        val removeStart = if (isAlone) row!!.lineStart else image.start
+        var removeEnd = if (isAlone) (row!!.lineEnd + 1).coerceAtMost(text.length) else image.end
+        if (!isAlone && removeEnd < text.length && text[removeEnd] == ' ') removeEnd++
+        val removed = text.removeRange(removeStart, removeEnd)
+        val shift = removeEnd - removeStart
+        return if (isBelow) {
+            val at = if (targetEnd >= removeEnd) targetEnd - shift else targetEnd
+            removed.substring(0, at) + "\n" + token + removed.substring(at)
+        } else {
+            val at = if (targetStart >= removeEnd) targetStart - shift else targetStart
+            removed.substring(0, at) + token + "\n" + removed.substring(at)
+        }
+    }
+
     fun protect(old: String, new: String, images: List<InlineImage> = find(old)): ImageRepair? {
         if (images.isEmpty() || old == new) return null
         val shorter = minOf(old.length, new.length)

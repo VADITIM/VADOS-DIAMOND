@@ -64,6 +64,9 @@ import com.vaditim.notes.canvas.PageRenderer.drawPage
 import com.vaditim.notes.design.Motion
 import com.vaditim.notes.design.Palette
 import com.vaditim.notes.design.Type
+import com.vaditim.notes.ui.InfoRow
+import com.vaditim.notes.ui.LocalSync
+import com.vaditim.notes.ui.rememberNoteDates
 import com.vaditim.notes.vault.CodecException
 import com.vaditim.notes.vault.Page
 import com.vaditim.notes.vault.Vault
@@ -86,6 +89,7 @@ fun CanvasScreen(vault: Vault, path: VaultPath, owner: Any, onBack: () -> Unit, 
     val context = LocalContext.current
     val chrome = LocalChrome.current
     val measurer = rememberTextMeasurer()
+    val imports = remember(vault.root) { ImportPages(java.io.File(vault.root, ".vados/assets")) }
     val coroutines = rememberCoroutineScope()
 
     LaunchedEffect(path) {
@@ -106,6 +110,22 @@ fun CanvasScreen(vault: Vault, path: VaultPath, owner: Any, onBack: () -> Unit, 
         savedRevision = current.revision
     }
 
+    val arrival = LocalSync.current?.arrival
+    LaunchedEffect(arrival) {
+        if (arrival == null || path.value !in arrival.paths) return@LaunchedEffect
+        val page = runCatching { withContext(Dispatchers.IO) { vault.readPage(path) } }.getOrNull() ?: return@LaunchedEffect
+        val open = state ?: return@LaunchedEffect
+        if (open.revision != savedRevision || open.live.isNotEmpty()) return@LaunchedEffect
+        savedRevision = 0
+        state = CanvasState(page, vault.device).also {
+            it.tool = open.tool
+            it.hasSeenStylus = open.hasSeenStylus
+            it.scale = open.scale
+            it.offset = open.offset
+        }
+    }
+
+    val dates = rememberNoteDates(vault, path, savedRevision)
     val revision = state?.revision
     LaunchedEffect(revision) {
         val current = state ?: return@LaunchedEffect
@@ -143,7 +163,7 @@ fun CanvasScreen(vault: Vault, path: VaultPath, owner: Any, onBack: () -> Unit, 
             isExporting = true
             coroutines.launch {
                 notice = try {
-                    val saved = withContext(Dispatchers.IO) { PdfExport.save(context, currentPath.fileName.removeSuffix(".vnote"), exporting.page, style, measurer) }
+                    val saved = withContext(Dispatchers.IO) { PdfExport.save(context, currentPath.fileName.removeSuffix(".vnote"), exporting.page, style, measurer, imports) }
                     Haptics.confirm(context)
                     "Saved to $saved"
                 } catch (exception: Exception) {
@@ -195,6 +215,10 @@ fun CanvasScreen(vault: Vault, path: VaultPath, owner: Any, onBack: () -> Unit, 
                         ActionRow("add_column", "Add a column", Palette.create, onClick = { current.addColumn() })
                         ActionRow("add_row", "Add a row", Palette.create, onClick = { current.addRow() })
                     }
+                    if (dates != null) {
+                        InfoRow("Created", dates.created)
+                        InfoRow("Last edited", dates.edited)
+                    }
                 }
             },
             barKey = when {
@@ -244,7 +268,7 @@ fun CanvasScreen(vault: Vault, path: VaultPath, owner: Any, onBack: () -> Unit, 
         ),
     )
     Box(Modifier.fillMaxSize()) {
-        current?.let { Surface(it, style, showsGuides, isReading = !isEditing) }
+        current?.let { Surface(it, style, showsGuides, isReading = !isEditing, imports = imports) }
         problem?.let { message ->
             BasicText(message.uppercase(), style = Type.microLabel.copy(color = Palette.destructive), modifier = Modifier.align(Alignment.Center).padding(32.dp))
         }
@@ -268,7 +292,7 @@ private fun ExportNotice(notice: String?) {
 }
 
 @Composable
-private fun Surface(state: CanvasState, style: PaperStyle, showsGuides: Boolean, isReading: Boolean) {
+private fun Surface(state: CanvasState, style: PaperStyle, showsGuides: Boolean, isReading: Boolean, imports: ImportPages) {
     val measurer = rememberTextMeasurer()
     val paths = remember { HashMap<String, Path>() }
     val density = LocalDensity.current
@@ -311,7 +335,7 @@ private fun Surface(state: CanvasState, style: PaperStyle, showsGuides: Boolean,
             val revision = state.revision
             translate(state.offset.x, state.offset.y) {
                 scale(state.scale, state.scale, pivot = Offset.Zero) {
-                    if (revision >= 0) drawPage(state.page, style, measurer, showGuides = showsGuides, pathCache = paths)
+                    if (revision >= 0) drawPage(state.page, style, measurer, showGuides = showsGuides, pathCache = paths, imports = imports)
                     val ink = state.tool.ink
                     if (ink != null) drawLive(state.live.toList(), ink, state.colors.getValue(ink), style)
                 }

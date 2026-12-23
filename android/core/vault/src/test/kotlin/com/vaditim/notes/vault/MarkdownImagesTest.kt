@@ -70,4 +70,27 @@ class MarkdownImagesTest {
         val repair = MarkdownImages.protect(old, inside)!!
         assertTrue(repair.text.startsWith(picture + "z"))
     }
+
+    @Test
+    fun movingDownPlacesThePictureBelowTheTargetLine() {
+        val text = "One\n$picture\nTwo\nThree"
+        val image = MarkdownImages.find(text).single()
+        val moved = MarkdownImages.move(text, image, text.indexOf("Three"), isBelow = true)
+        assertEquals("One\nTwo\nThree\n$picture", moved)
+    }
+
+    @Test
+    fun movingUpPlacesThePictureAboveTheTargetLine() {
+        val text = "One\nTwo\n$picture\nThree"
+        val image = MarkdownImages.find(text).single()
+        val moved = MarkdownImages.move(text, image, 0, isBelow = false)
+        assertEquals("$picture\nOne\nTwo\nThree", moved)
+    }
+
+    @Test
+    fun movingOntoItsOwnLineChangesNothing() {
+        val text = "One\n$picture\nTwo"
+        val image = MarkdownImages.find(text).single()
+        assertEquals(text, MarkdownImages.move(text, image, image.start, isBelow = true))
+    }
 }

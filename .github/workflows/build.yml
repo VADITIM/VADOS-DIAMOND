@@ -1,8 +1,6 @@
 name: build
 
 on:
-  push:
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -90,17 +88,17 @@ jobs:
         run: xcodegen generate
       - name: Build for iPad devices
         working-directory: ios
-        run: xcodebuild -project VadosNotes.xcodeproj -scheme VadosNotes -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+        run: xcodebuild -project DIAMOND.xcodeproj -scheme DIAMOND -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
       - name: Package unsigned IPA
         working-directory: ios
         run: |
           mkdir -p package/Payload
-          cp -R build/Build/Products/Release-iphoneos/VadosNotes.app package/Payload/
-          cd package && zip -qry ../VadosNotes-iPad-unsigned.ipa Payload
+          cp -R build/Build/Products/Release-iphoneos/DIAMOND.app package/Payload/
+          cd package && zip -qry ../DIAMOND-iPad-unsigned.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
           name: ipad
-          path: ios/VadosNotes-iPad-unsigned.ipa
+          path: ios/DIAMOND-iPad-unsigned.ipa
 
   windows:
     runs-on: windows-latest
@@ -125,7 +123,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p out
-          cp windows/src-tauri/target/release/vados-notes.exe out/VadosNotes-portable.exe
+          cp windows/src-tauri/target/release/diamond.exe out/DIAMOND-portable.exe
           cp windows/src-tauri/target/release/bundle/nsis/*.exe out/
           cp windows/src-tauri/target/release/bundle/msi/*.msi out/
       - uses: actions/upload-artifact@v4
@@ -168,7 +166,7 @@ jobs:
           path: out/*
 
   release:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: [core-linux, ipad, windows, linux]
     runs-on: ubuntu-latest
     steps:
@@ -180,23 +178,23 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: VADOS Notes (build ${{ github.run_number }})
+          name: DIAMOND (build ${{ github.run_number }})
           target_commitish: ${{ github.sha }}
-          make_latest: true
+          make_latest: false
           body: |
             Windows, Linux and iPad builds of commit ${{ github.sha }}.
 
             **Windows**
-            - **VadosNotes-portable.exe**: download and run, nothing is installed.
-            - **VADOS Notes_*_x64-setup.exe**: installer with a Start menu entry.
+            - **DIAMOND-portable.exe**: download and run, nothing is installed.
+            - **DIAMOND_*_x64-setup.exe**: installer with a Start menu entry.
             - **.msi**: the same installer for MSI deployment.
 
             Windows SmartScreen warns about an unsigned app the first time: More info, then Run anyway.
 
             **Linux**
             - **.AppImage**: `chmod +x` it and run it.
-            - **.deb**: `sudo apt install ./vados-notes_*.deb`.
+            - **.deb**: `sudo apt install ./diamond_*.deb`.
 
             **iPad**
-            - **VadosNotes-iPad-unsigned.ipa**: unsigned. Install it from Windows with Sideloadly (or AltStore) and a free Apple ID; the free signature lasts 7 days, then sideload again.
+            - **DIAMOND-iPad-unsigned.ipa**: unsigned. Install it from Windows with Sideloadly (or AltStore) and a free Apple ID; the free signature lasts 7 days, then sideload again.
           files: out/*

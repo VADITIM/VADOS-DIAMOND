@@ -1,6 +1,7 @@
 package com.vaditim.notes.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,11 +37,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.vaditim.notes.design.Glyph
 import com.vaditim.notes.design.Motion
 import com.vaditim.notes.design.Palette
 import com.vaditim.notes.design.Shapes
+import com.vaditim.notes.design.Type
 import com.vaditim.notes.design.glass
 import com.vaditim.notes.design.pressable
 import kotlinx.coroutines.coroutineScope
@@ -51,6 +56,8 @@ val TopEnter by lazy { fadeIn(tween(Motion.state)) + scaleIn(tween(Motion.state,
 val TopExit by lazy { fadeOut(tween(Motion.state, easing = Motion.powerTwoIn)) + scaleOut(tween(Motion.state, easing = Motion.backIn), targetScale = 0f) }
 internal val PopIn by lazy { scaleIn(tween(Motion.state, delayMillis = Motion.state, easing = Motion.backOut), initialScale = 0f) }
 internal val PopOut by lazy { scaleOut(tween(Motion.state, easing = Motion.backIn), targetScale = 0f) }
+internal val UpperItemIn by lazy { scaleIn(tween(ITEMS_IN, delayMillis = ITEMS_IN_DELAY, easing = Motion.backOut), initialScale = 0f) }
+internal val UpperItemOut by lazy { scaleOut(tween(ITEMS_OUT_DURATION, easing = Motion.backIn), targetScale = 0f) }
 
 @Composable
 fun BarButton(glyph: String, tint: Color, onClick: () -> Unit, modifier: Modifier = Modifier, onLongClick: (() -> Unit)? = null) {
@@ -59,6 +66,17 @@ fun BarButton(glyph: String, tint: Color, onClick: () -> Unit, modifier: Modifie
         contentAlignment = Alignment.Center,
     ) {
         Glyph(glyph, tint)
+    }
+}
+
+@Composable
+fun BarLabel(label: String, tint: Color, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val ink by animateColorAsState(tint, tween(Motion.state), label = "bar-label")
+    Box(
+        LocalButtonPop.current.then(modifier).pressable(onClick = onClick).clip(Shapes.capsule).size(width = 56.dp, height = 48.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(label, style = Type.action.copy(color = ink, fontSize = LABEL_SIZE, fontWeight = FontWeight.Bold, letterSpacing = LABEL_SPACING))
     }
 }
 
@@ -149,4 +167,6 @@ fun ColorDot(color: Color, isActive: Boolean, onClick: () -> Unit, diameter: Dp 
 }
 
 private const val ACTIVE_SCALE = 1.06f
+private val LABEL_SIZE = 15.sp
+private val LABEL_SPACING = 1.sp
 private const val DOT_GROWTH = 0.25f

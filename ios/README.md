@@ -1,11 +1,11 @@
-# VAD/OS Notes — iPad
+# DIAMOND — iPad
 
 ## Build
 
 Needs a Mac with Xcode 16 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 ```bash
-cd ios && xcodegen generate && open VadosNotes.xcodeproj
+cd ios && xcodegen generate && open DIAMOND.xcodeproj
 ```
 
 Pick your team under Signing & Capabilities, choose your iPad, run.

@@ -11,7 +11,6 @@ enum class TextSize(val scale: Float) { SMALL(0.87f), MEDIUM(1f), LARGE(1.2f) }
 
 enum class PaperTone { DARK, LIGHT }
 
-enum class TextFace { SANS, SERIF, MONO }
 
 enum class LineSpacing(val scale: Float) { TIGHT(0.86f), NORMAL(1f), LOOSE(1.24f) }
 
@@ -36,9 +35,8 @@ object Preferences {
         showsAttachments.value = opened.getBoolean(SHOWS_ATTACHMENTS, true)
         showsExtensions.value = opened.getBoolean(SHOWS_EXTENSIONS, true)
         textSize.value = opened.getString(TEXT_SIZE, null)?.let { saved -> TextSize.entries.firstOrNull { it.name == saved } } ?: TextSize.MEDIUM
-        isStyledWhileTyping.value = opened.getBoolean(STYLED_WHILE_TYPING, true)
         isMarkdownRendered.value = opened.getBoolean(MARKDOWN_RENDERED, false)
-        textFace.value = opened.getString(TEXT_FACE, null)?.let { saved -> TextFace.entries.firstOrNull { it.name == saved } } ?: TextFace.SANS
+        isBionicReading.value = opened.getBoolean(BIONIC_READING, false)
         lineSpacing.value = opened.getString(LINE_SPACING, null)?.let { saved -> LineSpacing.entries.firstOrNull { it.name == saved } } ?: LineSpacing.NORMAL
         paperTone.value = opened.getString(PAPER_TONE, null)?.let { saved -> PaperTone.entries.firstOrNull { it.name == saved } }
             ?: if (Design.tokens.string("page.default_style") == "light") PaperTone.LIGHT else PaperTone.DARK
@@ -67,9 +65,8 @@ object Preferences {
     val showsAttachments = mutableStateOf(true)
     val showsExtensions = mutableStateOf(true)
     val textSize = mutableStateOf(TextSize.MEDIUM)
-    val isStyledWhileTyping = mutableStateOf(true)
     val isMarkdownRendered = mutableStateOf(false)
-    val textFace = mutableStateOf(TextFace.SANS)
+    val isBionicReading = mutableStateOf(false)
     val lineSpacing = mutableStateOf(LineSpacing.NORMAL)
     val vaultFolder = mutableStateOf("")
     val paperTone = mutableStateOf(PaperTone.DARK)
@@ -107,9 +104,8 @@ object Preferences {
     fun setShowsAttachments(value: Boolean) = save(showsAttachments, value, SHOWS_ATTACHMENTS)
     fun setShowsExtensions(value: Boolean) = save(showsExtensions, value, SHOWS_EXTENSIONS)
     fun setTextSize(value: TextSize) = save(textSize, value, TEXT_SIZE)
-    fun setStyledWhileTyping(value: Boolean) = save(isStyledWhileTyping, value, STYLED_WHILE_TYPING)
     fun setMarkdownRendered(value: Boolean) = save(isMarkdownRendered, value, MARKDOWN_RENDERED)
-    fun setTextFace(value: TextFace) = save(textFace, value, TEXT_FACE)
+    fun setBionicReading(value: Boolean) = save(isBionicReading, value, BIONIC_READING)
     fun setLineSpacing(value: LineSpacing) = save(lineSpacing, value, LINE_SPACING)
 
     fun adoptRepositoryFolder() {
@@ -174,7 +170,6 @@ object Preferences {
     private const val SHOWS_ATTACHMENTS = "shows_attachments"
     private const val SHOWS_EXTENSIONS = "shows_extensions"
     private const val TEXT_SIZE = "text_size"
-    private const val STYLED_WHILE_TYPING = "styled_while_typing"
     private const val PAPER_TONE = "paper_tone"
     private const val SHOWS_GUIDES = "shows_guides"
     private const val REPOSITORY = "repository"
@@ -188,10 +183,11 @@ object Preferences {
     private const val HIDDEN_PATHS = "hidden_paths"
     private const val DEFAULT_BRANCH = "main"
     private const val MARKDOWN_RENDERED = "markdown_rendered"
-    private const val TEXT_FACE = "text_face"
+    private const val BIONIC_READING = "bionic_reading"
     private const val LINE_SPACING = "line_spacing"
     private const val VAULT_FOLDER = "vault_folder"
     private val REPOSITORY_SHAPE = Regex("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
     const val DEFAULT_LINK_DISTANCE = 70f
     const val DEFAULT_REPEL_STRENGTH = 260f
 }
+

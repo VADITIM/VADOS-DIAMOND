@@ -14,16 +14,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
+import kotlinx.coroutines.delay
 import kotlin.math.floor
 import kotlin.math.pow
 
 @Composable
-fun SymbolText(text: String, style: TextStyle, modifier: Modifier = Modifier) {
+fun SymbolText(text: String, style: TextStyle, modifier: Modifier = Modifier, typesIn: Boolean = false, delayMilliseconds: Int = 0) {
     var shown by remember { mutableStateOf(text) }
     var isErasing by remember { mutableStateOf(false) }
-    val elapsed = remember { Animatable(spanOf(text.length, TYPE_STAGGER, TYPE_SPIN)) }
+    val elapsed = remember { Animatable(if (typesIn) 0f else spanOf(text.length, TYPE_STAGGER, TYPE_SPIN)) }
     LaunchedEffect(text) {
-        if (text == shown && !isErasing) return@LaunchedEffect
+        if (text == shown && !isErasing) {
+            val type = spanOf(text.length, TYPE_STAGGER, TYPE_SPIN)
+            if (elapsed.value < type) {
+                delay(delayMilliseconds.toLong())
+                elapsed.animateTo(type, tween(type.toInt(), easing = LinearEasing))
+            }
+            return@LaunchedEffect
+        }
         if (shown.isNotEmpty()) {
             isErasing = true
             val erase = spanOf(shown.length, ERASE_STAGGER, ERASE_SPIN)

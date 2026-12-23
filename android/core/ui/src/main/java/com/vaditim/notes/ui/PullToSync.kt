@@ -63,7 +63,11 @@ import kotlinx.coroutines.launch
 
 @Stable
 class SyncState {
-    var isRunning by mutableStateOf(false)
+    private var isActive by mutableStateOf(false)
+    var isQuiet by mutableStateOf(false)
+        private set
+    val isRunning: Boolean get() = isActive && !isQuiet
+    var arrival by mutableStateOf<SyncArrival?>(null)
         private set
     var message by mutableStateOf<String?>(null)
         private set
@@ -72,22 +76,31 @@ class SyncState {
     var start: () -> Unit = {}
     var cancel: () -> Unit = {}
 
-    fun begin() {
+    fun begin(isQuiet: Boolean): Boolean {
+        if (isActive) {
+            if (!isQuiet) this.isQuiet = false
+            return false
+        }
         message = null
-        isRunning = true
+        this.isQuiet = isQuiet
+        isActive = true
+        return true
     }
 
-    fun finish(result: String) {
+    fun finish(result: String?, paths: Set<String> = emptySet()) {
         finishedAt = SystemClock.uptimeMillis()
         message = result
-        isRunning = false
+        if (paths.isNotEmpty()) arrival = SyncArrival(paths)
+        isActive = false
     }
 }
+
+class SyncArrival(val paths: Set<String>)
 
 val LocalSync = staticCompositionLocalOf<SyncState?> { null }
 
 @Composable
-fun PullToSync(modifier: Modifier = Modifier, onPull: (() -> Unit)? = null, pullLabel: String = "Release to pull", pullGlyph: String = "sync", content: @Composable BoxScope.() -> Unit) {
+fun PullToSync(modifier: Modifier = Modifier, onPull: (() -> Unit)? = null, pullLabel: String = "Sync", pullGlyph: String = "sync", content: @Composable BoxScope.() -> Unit) {
     val sync = LocalSync.current
     val pulled by rememberUpdatedState(onPull)
     if (sync == null) {
@@ -201,8 +214,8 @@ private fun BoxScope.SyncBadge(sync: SyncState, share: () -> Float, isArmed: Boo
     ) {
         val isRunning = isSync && sync.isRunning
         val label = note ?: when {
-            isRunning -> "Pulling"
-            isArmed -> if (isSync) "Release to sync" else pullLabel
+            isRunning -> "Sync"
+            isArmed -> pullLabel
             else -> null
         }
         var lastLabel by remember { mutableStateOf("") }

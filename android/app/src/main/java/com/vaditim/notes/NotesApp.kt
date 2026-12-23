@@ -5,6 +5,8 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
@@ -13,11 +15,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,11 +33,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.vaditim.notes.design.BannerCuts
 import com.vaditim.notes.design.LocalBannerCuts
 import com.vaditim.notes.vault.Tokens
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import com.vaditim.notes.canvas.CanvasScreen
 import com.vaditim.notes.design.Banner
 import com.vaditim.notes.design.GlassLayers
@@ -53,22 +61,42 @@ import com.vaditim.notes.vault.NoteKind
 import com.vaditim.notes.vault.Vault
 import com.vaditim.notes.vault.VaultPath
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 
 sealed interface Route {
     data object Cloud : Route
     data class VaultFolder(val path: VaultPath) : Route
-    data class TextNote(val path: VaultPath) : Route
-    data class CanvasNote(val path: VaultPath) : Route
+    data class TextNote(val path: VaultPath, val from: Route? = null) : Route
+    data class CanvasNote(val path: VaultPath, val from: Route? = null) : Route
     data class Graph(val scope: VaultPath, val focus: VaultPath?, val from: Route) : Route
 }
 
+private fun Route.encoded(): List<String> = when (this) {
+    Route.Cloud -> listOf(CLOUD)
+    is Route.VaultFolder -> listOf(FOLDER, path.value)
+    is Route.TextNote -> listOf(TEXT, path.value) + from?.encoded().orEmpty()
+    is Route.CanvasNote -> listOf(CANVAS, path.value) + from?.encoded().orEmpty()
+    is Route.Graph -> listOf(GRAPH, scope.value, focus?.value.orEmpty()) + from.encoded()
+}
+
+private fun decodedRoute(parts: List<String>): Route? = when (parts.firstOrNull()) {
+    CLOUD -> Route.Cloud
+    FOLDER -> Route.VaultFolder(VaultPath(parts[1]))
+    TEXT -> Route.TextNote(VaultPath(parts[1]), decodedRoute(parts.drop(2)))
+    CANVAS -> Route.CanvasNote(VaultPath(parts[1]), decodedRoute(parts.drop(2)))
+    GRAPH -> Route.Graph(VaultPath(parts[1]), parts[2].takeIf { it.isNotEmpty() }?.let(::VaultPath), decodedRoute(parts.drop(3)) ?: Route.Cloud)
+    else -> null
+}
+
+private val ROUTE_SAVER = listSaver<Route, String>(save = { it.encoded() }, restore = { decodedRoute(it) })
+
 private fun Route.parent(): Route = when (this) {
     Route.Cloud -> Route.Cloud
-    is Route.VaultFolder -> Route.Cloud
-    is Route.TextNote -> vaultOf(path)
-    is Route.CanvasNote -> vaultOf(path)
+    is Route.VaultFolder -> if (path.segments.size > 1) Route.VaultFolder(path.parent) else Route.Cloud
+    is Route.TextNote -> from ?: vaultOf(path)
+    is Route.CanvasNote -> from ?: vaultOf(path)
     is Route.Graph -> from
 }
 
@@ -92,7 +120,7 @@ fun NotesApp(isSharedStorage: Boolean, onAllowSharedStorage: () -> Unit) {
     val scope = rememberCoroutineScope()
     val explorer = remember(vault) { ExplorerState(vault, scope) }
     val chrome = remember { ChromeController() }
-    var route by remember(vault) { mutableStateOf<Route>(Route.Cloud) }
+    var route by rememberSaveable(vault, stateSaver = ROUTE_SAVER) { mutableStateOf<Route>(Route.Cloud) }
     val sync = remember { SyncState() }
     SideEffect { chrome.current = route }
 
@@ -114,28 +142,51 @@ fun NotesApp(isSharedStorage: Boolean, onAllowSharedStorage: () -> Unit) {
     val storage = VaultLocation.label(vaultFolder)
     val allowShared = if (isSharedStorage) null else onAllowSharedStorage
     val pulling = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
-    sync.start = {
-        sync.begin()
-        Preferences.adoptRepositoryFolder()
-        val target = VaultLocation.root(context, Preferences.vaultFolder.value)
-        pulling[0] = scope.launch {
-            val message = try {
-                val result = runInterruptible(Dispatchers.IO) { CloudPull.pull(Preferences.repository.value, Preferences.branch.value, Preferences.token.value, target, CloudPull.ledgerFor(context.filesDir, Preferences.repository.value.trim(), Preferences.branch.value)) }
-                explorer.refreshAll()
-                listOfNotNull("${result.written} new", "${result.kept} kept", if (result.leftDeleted > 0) "${result.leftDeleted} left deleted" else null).joinToString(" · ")
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                explorer.refreshAll()
-                "Pull cancelled"
-            } catch (exception: Exception) {
-                exception.message ?: "Pull failed"
+    val ledger = { CloudPull.ledgerFor(context.filesDir, Preferences.repository.value.trim(), Preferences.branch.value) }
+    val latestExplorer by rememberUpdatedState(explorer)
+    val pull = { isQuiet: Boolean ->
+        if (sync.begin(isQuiet)) {
+            val target = Vault(VaultLocation.root(context, Preferences.vaultFolder.value), VaultLocation.device(context))
+            pulling[0] = scope.launch {
+                try {
+                    val changes = runInterruptible(Dispatchers.IO) { CloudPull.pull(Preferences.repository.value, Preferences.branch.value, Preferences.token.value, target, ledger()) }
+                    if (changes.paths.isNotEmpty() || !sync.isQuiet) latestExplorer.refreshAll()
+                    sync.finish(changes.summary(), changes.paths)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    latestExplorer.refreshAll()
+                    sync.finish(null)
+                } catch (exception: Exception) {
+                    latestExplorer.refreshAll()
+                    sync.finish(if (sync.isQuiet) null else exception.message ?: "Sync failed")
+                }
             }
-            sync.finish(message)
         }
     }
+    sync.start = {
+        Preferences.adoptRepositoryFolder()
+        pull(false)
+    }
     sync.cancel = { pulling[0]?.cancel() }
+    val refresh by rememberUpdatedState { pull(true) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
+        var tried = 0L
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                val synced = ledger().lastModified()
+                val waited = System.currentTimeMillis() - maxOf(synced, tried)
+                if (waited in 0 until REFRESH_EVERY) {
+                    delay(minOf(REFRESH_EVERY - waited, REFRESH_CHECK))
+                    continue
+                }
+                val folder = Preferences.folderFor(Preferences.repository.value)
+                if (synced > 0 && folder.isNotEmpty() && folder == Preferences.vaultFolder.value) refresh()
+                tried = System.currentTimeMillis()
+            }
+        }
+    }
 
     val cuts = remember { BannerCuts() }
-    val noteDrop = with(LocalDensity.current) { NOTE_DROP.roundToPx() }
     val isVeiled = chrome.page?.isVeiled == true
     val veil by animateFloatAsState(if (isVeiled) 1f else 0f, tween(Motion.state, easing = Motion.powerTwoOut), label = "content-veil")
     CompositionLocalProvider(
@@ -167,12 +218,17 @@ fun NotesApp(isSharedStorage: Boolean, onAllowSharedStorage: () -> Unit) {
                     }
                     AnimatedContent(
                         targetState = route,
-                        contentKey = { it::class },
+                        contentKey = { it::class.java.name },
                         modifier = Modifier.fillMaxSize(),
                         transitionSpec = {
-                            val arrival = fadeIn(tween(Motion.press, Motion.sectionEnterDelay))
-                            val isNote = targetState is Route.TextNote || targetState is Route.CanvasNote
-                            (if (isNote) arrival + slideInVertically(tween(Motion.sectionEnter, Motion.sectionEnterDelay, Motion.powerTwoOut)) { -noteDrop } else arrival)
+                            val entrance = if (targetState is Route.TextNote) {
+                                fadeIn(tween(Motion.sectionEnter, Motion.sectionEnterDelay, Motion.powerTwoOut)) +
+                                    slideInVertically(tween(Motion.sectionEnter, Motion.sectionEnterDelay, Motion.backOut)) { it / NOTE_RISE_SHARE } +
+                                    scaleIn(tween(Motion.sectionEnter, Motion.sectionEnterDelay, Motion.backOut), initialScale = NOTE_ENTER_SCALE)
+                            } else {
+                                fadeIn(tween(Motion.press, Motion.sectionEnterDelay))
+                            }
+                            entrance
                                 .togetherWith(fadeOut(tween(Motion.sectionLeave, easing = Motion.powerTwoIn)))
                                 .using(null)
                         },
@@ -187,15 +243,15 @@ fun NotesApp(isSharedStorage: Boolean, onAllowSharedStorage: () -> Unit) {
                                     scope = folder,
                                     owner = shown,
                                     cloud = CloudInfo(repository, storage, allowShared, onOpenStorage = { VaultLocation.open(context, vaultFolder) }),
-                                    onOpenNote = { note -> open(if (note.kind == NoteKind.TEXT) Route.TextNote(note.path) else Route.CanvasNote(note.path)) },
+                                    onOpenNote = { note -> open(if (note.kind == NoteKind.TEXT) Route.TextNote(note.path, shown) else Route.CanvasNote(note.path, shown)) },
                                     onOpenVault = { open(Route.VaultFolder(it)) },
                                     onBack = if (folder.isRoot) null else back,
                                     onScopeRenamed = { route = Route.VaultFolder(it) },
                                     onGraph = { open(shown.graph()) },
                                 )
                             }
-                            is Route.TextNote -> MarkdownScreen(vault, shown.path, shown, onBack = back, onRenamed = { route = Route.TextNote(it) }, onGraph = { open(shown.graph()) })
-                            is Route.CanvasNote -> CanvasScreen(vault, shown.path, shown, onBack = back, onRenamed = { route = Route.CanvasNote(it) }, onGraph = { open(shown.graph()) })
+                            is Route.TextNote -> MarkdownScreen(vault, shown.path, shown, onBack = back, onRenamed = { route = shown.copy(path = it) }, onGraph = { open(shown.graph()) })
+                            is Route.CanvasNote -> CanvasScreen(vault, shown.path, shown, onBack = back, onRenamed = { route = shown.copy(path = it) }, onGraph = { open(shown.graph()) })
                             is Route.Graph -> GraphScreen(
                                 vault = vault,
                                 scope = shown.scope,
@@ -217,4 +273,13 @@ fun NotesApp(isSharedStorage: Boolean, onAllowSharedStorage: () -> Unit) {
 }
 
 private val CONTENT_BLUR = 10.dp
-private val NOTE_DROP = 14.dp
+
+private const val REFRESH_EVERY = 5 * 60_000L
+private const val REFRESH_CHECK = 15_000L
+private const val CLOUD = "cloud"
+private const val FOLDER = "folder"
+private const val TEXT = "text"
+private const val CANVAS = "canvas"
+private const val GRAPH = "graph"
+private const val NOTE_RISE_SHARE = 40
+private const val NOTE_ENTER_SCALE = 0.97f

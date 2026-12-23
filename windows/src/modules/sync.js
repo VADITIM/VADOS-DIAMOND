@@ -4,7 +4,7 @@ import { hasAsset, loadSyncedFiles, readAsset, readSetting, readSyncState, readT
 import { tokens } from "./tokens.js"
 
 const apiUrl = "https://api.github.com"
-const readmeContent = "# VAD/OS Notes\n\nSynced by VAD/OS Notes. Do not edit page files by hand.\n"
+const readmeContent = "# DIAMOND\n\nSynced by DIAMOND. Do not edit page files by hand.\n"
 const settingsKey = "syncSettings"
 const pullIntervalMilliseconds = 60000
 const retryIntervalMilliseconds = 30000
@@ -88,7 +88,7 @@ class GitHubRemote {
         if (defaultHead) {
             return (await this.request("POST", "git/refs", { ref: `refs/heads/${branch}`, sha: defaultHead })).object.sha
         }
-        const created = await this.request("PUT", "contents/README.md", { message: "Start VAD/OS Notes", content: encodeBase64(readmeContent), branch: defaultBranch })
+        const created = await this.request("PUT", "contents/README.md", { message: "Start DIAMOND", content: encodeBase64(readmeContent), branch: defaultBranch })
         if (branch === defaultBranch) {
             return created.commit.sha
         }
